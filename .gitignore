@@ -74,7 +74,9 @@ docker/out/
 # Agent / local task dumps (not product source)
 .superpowers/
 .cursor/
-docs/
+docs/*
+!docs/object-serving.md
+!docs/ROADMAP.md
 .yarn/install-state.gz
 **/.yarn/install-state.gz
 
@@ -90,3 +92,4 @@ docs/
 *.flv
 *.mov
 *.wmv
+.ci-results/

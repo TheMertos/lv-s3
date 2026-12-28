@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [deployment.yaml]
+# The deployed image is pinned by DIGEST (written by deploy.sh; never a tag). The node pulls from its own loopback registry port.
+images:
+  - name: themertos/lv-s3
+    newName: localhost:32000/corenty/lv-s3
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

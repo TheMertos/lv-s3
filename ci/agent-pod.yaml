@@ -1,0 +1,28 @@
+# Build pod of the lv-s3 Jenkins job (namespace `ci`): Node 20 for the tests and the Kaniko executor for the image.
+# Same pattern as Corenty's deploy/ci/agents/kaniko*.yaml: Kaniko pushes to the in-cluster registry over plain HTTP,
+# nothing from the host, no Docker socket, no ServiceAccount token. The node container is non-root.
+apiVersion: v1
+kind: Pod
+metadata: { labels: { app: ci-build } }
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: jnlp
+      image: jenkins/inbound-agent@sha256:7b2298c381fdecb6b197976079e5b7383b9a80a07830ac5be606e2e1fc9bb990
+      securityContext: { runAsUser: 1000, allowPrivilegeEscalation: false, privileged: false, capabilities: { drop: [ALL] }, seccompProfile: { type: RuntimeDefault } }
+      resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { cpu: 500m, memory: 1Gi } }
+    - name: node
+      image: node:20-bookworm
+      command: [sleep]
+      args: [infinity]
+      env:
+        - { name: HOME, value: /tmp/home }
+        - { name: CI, value: "1" }
+      securityContext: { runAsUser: 1000, runAsGroup: 1000, allowPrivilegeEscalation: false, privileged: false, capabilities: { drop: [ALL] }, seccompProfile: { type: RuntimeDefault } }
+      resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { cpu: "4", memory: 6Gi, ephemeral-storage: 10Gi } }
+    - name: kaniko
+      image: gcr.io/kaniko-project/executor@sha256:c3109d5926a997b100c4343944e06c6b30a6804b2f9abe0994d3de6ef92b028e   # v1.23.2-debug (busybox shell for the Jenkins sh step)
+      command: [sleep]
+      args: [infinity]
+      securityContext: { runAsUser: 0, allowPrivilegeEscalation: false, privileged: false, seccompProfile: { type: RuntimeDefault } }
+      resources: { requests: { cpu: 250m, memory: 1Gi }, limits: { cpu: "6", memory: 8Gi, ephemeral-storage: 20Gi } }

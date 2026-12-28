@@ -124,6 +124,7 @@ Compose already sets `STORAGE_ROOT`, `DATABASE_PATH`, `ADMIN_PORT`, `S3_PORT`, a
 | `ADMIN_LOGIN_LOCKOUT_MINUTES` | `15` | Lockout duration. |
 | `ADMIN_LOGIN_WINDOW_MINUTES` | `15` | Window that counts toward lockout. |
 | `S3_MAX_SINGLE_PUT_BYTES` | `104857600` (100 MiB) | Max non-multipart PUT. Larger objects need multipart. |
+| `S3_ALLOW_ACTIVE_CONTENT_INLINE` | `false` | When `true`, HTML / SVG / XML / JS / CSS objects may be rendered inline from the S3 origin. Keep `false` unless the bucket is on its own origin. See [docs/object-serving.md](docs/object-serving.md). |
 | `S3_MULTIPART_MIN_PART_BYTES` / `S3_MULTIPART_MAX_PART_BYTES` | 8 MiB / 64 MiB | Multipart part size bounds. |
 | `REDIS_URL` | unset | Optional Redis for shared lockout/throttle. Unset = database table. |
 | `REDIS_KEY_PREFIX` | `lv-s3:` | Prefix for Redis keys (always ends with `:`). |
@@ -208,11 +209,11 @@ s3 = boto3.client(
 
 ## Compatibility and limits
 
-LV S3 is a **single-instance** subset of Amazon S3. There is no clustering, erasure coding, versioning, CopyObject, or Range GET.
+LV S3 is a **single-instance** subset of Amazon S3. There is no clustering, erasure coding, versioning or CopyObject.
 
-**Supported:** ListBuckets, CreateBucket / DeleteBucket (empty only), HeadBucket, ListObjectsV2, GetObject / HeadObject, PutObject / DeleteObject, presigned URLs, multipart (Initiate / UploadPart / Complete / Abort / ListParts), SigV4 (header + presigned).
+**Supported:** ListBuckets, CreateBucket / DeleteBucket (empty only), HeadBucket, ListObjectsV2, GetObject / HeadObject (single `Range`, `ETag`, conditional requests, `response-*` overrides on signed requests), PutObject / DeleteObject (stores `Content-Type`, `Content-Disposition`, `Cache-Control`), presigned URLs, multipart (Initiate / UploadPart / Complete / Abort / ListParts), SigV4 (header + presigned). See [docs/object-serving.md](docs/object-serving.md).
 
-**Not supported:** virtual-hosted buckets (always path-style), CopyObject, versioning, tagging XML API, ACL XML API (use admin `publicRead`), POST form upload, S3 XML lifecycle (use admin REST `/lifecycle/{bucket}`), event notifications, Range GET.
+**Not supported:** virtual-hosted buckets (always path-style), CopyObject, versioning, tagging XML API, ACL XML API (use admin `publicRead`), POST form upload, S3 XML lifecycle (use admin REST `/lifecycle/{bucket}`), event notifications, multi-range `Range` (ignored, the whole object is returned), aws-chunked / `STREAMING-*` uploads (answered `501 NotImplemented`; send a plain body, e.g. `AWS_REQUEST_CHECKSUM_CALCULATION=when_required` for current AWS SDKs). Open gaps: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 PutObject and UploadPart stream to disk. `S3_MAX_SINGLE_PUT_BYTES` caps non-multipart uploads (default 100 MiB). Streaming requests may use `x-amz-content-sha256: UNSIGNED-PAYLOAD`.
 

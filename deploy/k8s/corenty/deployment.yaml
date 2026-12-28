@@ -1,0 +1,49 @@
+# lv-s3 of the Corenty namespace (cdn.corenty.com). Mirrors the live object; the image line is replaced by kustomize
+# (kustomization.yaml `images:` with a DIGEST, written by deploy.sh). Secret `lvs3-secrets`, PVC `lvs3-data`, Service `lvs3`
+# and Ingress `cdn` are NOT managed here (they exist and hold the master key / data): never delete them.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lvs3
+  namespace: corenty
+  labels: { app: lvs3, app.kubernetes.io/part-of: corenty }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: lvs3 } }
+  strategy: { type: Recreate }
+  template:
+    metadata: { labels: { app: lvs3 } }
+    spec:
+      containers:
+        - name: lvs3
+          image: themertos/lv-s3:0.1.5
+          ports:
+            - { name: s3, containerPort: 9000 }
+            - { name: admin, containerPort: 9001 }
+          env:
+            - { name: NODE_ENV, value: production }
+            - { name: TYPEORM_SYNC, value: "false" }
+            - { name: DATABASE_PATH, value: /data/lv-s3.db }
+            - { name: STORAGE_ROOT, value: /data/storage }
+            - { name: ADMIN_PORT, value: "9001" }
+            - { name: S3_PORT, value: "9000" }
+            - { name: LIFECYCLE_RUNNER_ENABLED, value: "true" }
+            - { name: S3_THROTTLE_LIMIT, value: "60000" }
+            - { name: S3_THROTTLE_TTL_MS, value: "60000" }
+            - { name: TRUST_PROXY, value: "1" }
+            - { name: BROWSER_REDIRECT_URL, value: "https://admin-cdn.corenty.com" }
+            - { name: CORS_ADMIN_ORIGIN, value: "https://admin-cdn.corenty.com" }
+            - { name: CORS_S3_ORIGIN, value: "https://corenty.com,https://www.corenty.com,https://portal.corenty.com" }
+            - { name: ADMIN_BOOTSTRAP_USERNAME, value: admin }
+            - { name: ADMIN_BOOTSTRAP_PASSWORD, valueFrom: { secretKeyRef: { name: lvs3-secrets, key: ADMIN_BOOTSTRAP_PASSWORD } } }
+            - { name: JWT_ACCESS_SECRET, valueFrom: { secretKeyRef: { name: lvs3-secrets, key: JWT_ACCESS_SECRET } } }
+            - { name: MASTER_ENCRYPTION_KEY, valueFrom: { secretKeyRef: { name: lvs3-secrets, key: MASTER_ENCRYPTION_KEY } } }
+          readinessProbe: { tcpSocket: { port: s3 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          livenessProbe: { tcpSocket: { port: s3 }, initialDelaySeconds: 20, periodSeconds: 20 }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: lvs3-data }
