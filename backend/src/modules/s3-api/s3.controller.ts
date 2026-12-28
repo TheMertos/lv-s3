@@ -16,6 +16,27 @@ import {
 } from '../malware/malware-errors';
 import { s3MaxSinglePutBytes } from '../../config/s3-upload-limits';
 import {
+  chooseStoredContentType,
+  contentTypeFromBytes,
+  contentTypeFromKey,
+  dispositionType,
+  dispositionWithFilename,
+  isActiveContentType,
+  isGenericContentType,
+  isInlineSafeContentType,
+  normalizeCacheControl,
+  normalizeContentDisposition,
+  normalizeContentType,
+  OCTET_STREAM,
+  withDefaultCharset,
+} from '../../common/content-type';
+import {
+  evaluatePreconditions,
+  ifRangeAllowsRange,
+  parseRange,
+} from '../../common/http-object';
+import type { ObjectMeta } from '../storage/storage.service';
+import {
   filterBucketsForPrincipal,
   type S3AuthedRequest,
 } from './s3-access.types';
@@ -142,6 +163,29 @@ export class S3Controller {
         .send(err('NoSuchBucket', 'No such bucket'));
     }
 
+    if (method === 'PUT' && isAwsChunkedUpload(req)) {
+      // Storing the chunk framing as the object would silently corrupt it: refuse (S3 clients can
+      // fall back to a plain body with Content-Length, e.g. AWS_REQUEST_CHECKSUM_CALCULATION=when_required).
+      return res
+        .status(501)
+        .type('application/xml')
+        .send(
+          err(
+            'NotImplemented',
+            'aws-chunked / STREAMING-* payload signing is not supported; send a plain body with Content-Length',
+          ),
+        );
+    }
+
+    if (method === 'PUT' && req.headers['x-amz-copy-source'] !== undefined) {
+      return res
+        .status(501)
+        .type('application/xml')
+        .send(
+          err('NotImplemented', 'CopyObject / UploadPartCopy is not supported'),
+        );
+    }
+
     const uploadId =
       req.query.uploadId !== undefined ? String(req.query.uploadId) : undefined;
     const hasUploads = 'uploads' in req.query;
@@ -166,36 +210,19 @@ export class S3Controller {
     }
 
     if (method === 'GET' || method === 'HEAD') {
-      try {
-        if (method === 'HEAD') {
-          const h = await this.storage.headObject(bucket, key);
-          res.setHeader('Content-Length', String(h.size));
-          res.setHeader('Last-Modified', h.mtime.toUTCString());
-          return res.status(200).end();
-        }
-        const { stream, size, mtime } = await this.storage.getObjectStream(
-          bucket,
-          key,
-        );
-        res.setHeader('Content-Length', String(size));
-        res.setHeader('Last-Modified', mtime.toUTCString());
-        stream.pipe(res);
-      } catch {
-        return res
-          .status(404)
-          .type('application/xml')
-          .send(err('NoSuchKey', 'The specified key does not exist'));
-      }
-      return;
+      return this.serveObject(req, res, bucket, key, method);
     }
     if (method === 'PUT') {
       try {
-        await this.storage.putObjectFromStream(
+        const meta = metaFromRequestHeaders(req, key);
+        const stored = await this.storage.putObjectFromStream(
           bucket,
           key,
           req,
           s3MaxSinglePutBytes(),
+          meta,
         );
+        res.setHeader('ETag', `"${stored.etag}"`);
       } catch (e) {
         if (e instanceof MalwareDetectedError) {
           return res
@@ -238,6 +265,186 @@ export class S3Controller {
   }
 
   /**
+   * GET/HEAD of one object: Content-Type resolution, safe disposition, ETag, Last-Modified,
+   * conditional requests, single byte ranges and S3 response-* overrides.
+   */
+  private async serveObject(
+    req: Request,
+    res: Response,
+    bucket: string,
+    key: string,
+    method: string,
+  ): Promise<Response | undefined> {
+    let info: Awaited<ReturnType<StorageService['getObjectInfo']>>;
+    let stored: ObjectMeta;
+    try {
+      info = await this.storage.getObjectInfo(bucket, key);
+      stored = await this.storage.readObjectMeta(bucket, key);
+    } catch {
+      return res
+        .status(404)
+        .type('application/xml')
+        .send(err('NoSuchKey', 'The specified key does not exist'));
+    }
+
+    // response-* overrides: response-content-type and response-cache-control only for verified requests
+    // (a crafted public URL must not be able to change how the bytes are interpreted).
+    const authenticated = (req as S3AuthedRequest).s3AccessMeta !== undefined;
+    const q = (name: string): string | undefined => {
+      const v = req.query[name];
+      return typeof v === 'string' ? v : undefined;
+    };
+    const overrideType = authenticated
+      ? normalizeContentType(q('response-content-type'))
+      : undefined;
+    const overrideDisposition = normalizeContentDisposition(
+      q('response-content-disposition'),
+    );
+    const overrideCache = authenticated
+      ? normalizeCacheControl(q('response-cache-control'))
+      : undefined;
+
+    // Content-Type: override, stored (when specific), extension, magic bytes, octet-stream.
+    let type = overrideType;
+    if (
+      !type &&
+      stored.contentType &&
+      !isGenericContentType(stored.contentType)
+    ) {
+      type = stored.contentType;
+    }
+    if (!type) type = contentTypeFromKey(key);
+    if (!type && info.size > 0) {
+      const prefix = await this.storage
+        .peekObjectPrefix(bucket, key, 4096)
+        .catch(() => undefined);
+      if (prefix) type = contentTypeFromBytes(prefix);
+    }
+    type = type ?? OCTET_STREAM;
+    const contentType = withDefaultCharset(type);
+
+    // Disposition: override, stored, else inline for types that are safe to show; never inline for active content.
+    const allowActiveInline =
+      process.env.S3_ALLOW_ACTIVE_CONTENT_INLINE === 'true';
+    const active = isActiveContentType(type) && !allowActiveInline;
+    let disposition =
+      overrideDisposition ??
+      normalizeContentDisposition(stored.contentDisposition);
+    if (!disposition && isInlineSafeContentType(type)) {
+      disposition = dispositionWithFilename('inline', key);
+    }
+    if (active && (!disposition || dispositionType(disposition) === 'inline')) {
+      disposition = dispositionWithFilename('attachment', key);
+    }
+
+    const mtimeSeconds = Math.floor(info.mtime.getTime() / 1000);
+    const etagHeader = `"${info.etag}"`;
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('ETag', etagHeader);
+    res.setHeader('Last-Modified', new Date(mtimeSeconds * 1000).toUTCString());
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const cacheControl =
+      overrideCache ?? normalizeCacheControl(stored.cacheControl);
+    if (cacheControl) res.setHeader('Cache-Control', cacheControl);
+    if (disposition) res.setHeader('Content-Disposition', disposition);
+    if (active) {
+      res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+    }
+
+    const header = (name: string): string | undefined => {
+      const v = req.headers[name];
+      return typeof v === 'string' ? v : undefined;
+    };
+    const outcome = evaluatePreconditions(
+      {
+        ifMatch: header('if-match'),
+        ifNoneMatch: header('if-none-match'),
+        ifModifiedSince: header('if-modified-since'),
+        ifUnmodifiedSince: header('if-unmodified-since'),
+      },
+      info.etag,
+      mtimeSeconds,
+    );
+    if (outcome === 'not-modified') {
+      return res.status(304).end();
+    }
+    if (outcome === 'precondition-failed') {
+      res.removeHeader('Content-Type');
+      return res
+        .status(412)
+        .type('application/xml')
+        .send(
+          err(
+            'PreconditionFailed',
+            'At least one of the pre-conditions you specified did not hold',
+          ),
+        );
+    }
+
+    let range: { start: number; end: number } | undefined;
+    const rangeHeader = header('range');
+    if (
+      rangeHeader &&
+      ifRangeAllowsRange(header('if-range'), info.etag, mtimeSeconds)
+    ) {
+      const parsed = parseRange(rangeHeader, info.size);
+      if (parsed.kind === 'unsatisfiable') {
+        res.removeHeader('Content-Type');
+        res.removeHeader('Content-Disposition');
+        res.setHeader('Content-Range', `bytes */${info.size}`);
+        return res
+          .status(416)
+          .type('application/xml')
+          .send(err('InvalidRange', 'The requested range is not satisfiable'));
+      }
+      if (parsed.kind === 'range') range = parsed.range;
+    }
+
+    const length = range ? range.end - range.start + 1 : info.size;
+    res.setHeader('Content-Length', String(length));
+    if (range) {
+      res.setHeader(
+        'Content-Range',
+        `bytes ${range.start}-${range.end}/${info.size}`,
+      );
+      res.status(206);
+    } else {
+      res.status(200);
+    }
+    if (method === 'HEAD' || length === 0) {
+      return res.end();
+    }
+    try {
+      const { stream } = await this.storage.getObjectStream(bucket, key, range);
+      res.on('close', () => stream.destroy());
+      stream.on('error', () => res.destroy());
+      stream.pipe(res);
+    } catch {
+      if (!res.headersSent) {
+        for (const h of [
+          'Content-Length',
+          'Content-Range',
+          'Content-Disposition',
+          'Content-Security-Policy',
+          'ETag',
+          'Last-Modified',
+          'Accept-Ranges',
+          'Cache-Control',
+        ]) {
+          res.removeHeader(h);
+        }
+        return res
+          .status(404)
+          .type('application/xml')
+          .send(err('NoSuchKey', 'The specified key does not exist'));
+      }
+      res.destroy();
+    }
+    return undefined;
+  }
+
+  /**
    * Handles S3-native multipart upload sub-operations when query params indicate multipart.
    * @returns Response if handled; undefined to fall through to normal object ops.
    */
@@ -253,7 +460,13 @@ export class S3Controller {
   ): Promise<Response | undefined> {
     try {
       if (method === 'POST' && hasUploads && !uploadId) {
-        const up = await this.multipart.initiate(bucket, key);
+        const up = await this.multipart.initiate(
+          bucket,
+          key,
+          undefined,
+          undefined,
+          metaFromRequestHeaders(req, key),
+        );
         const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <InitiateMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
   <Bucket>${escapeXml(up.bucket)}</Bucket>
@@ -479,4 +692,33 @@ function escapeXml(s: string): string {
 
 function err(code: string, msg: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>${escapeXml(msg)}</Message></Error>`;
+}
+
+/**
+ * Metadata a client may set on PutObject / CreateMultipartUpload. Malformed values are dropped,
+ * never reflected: header injection and unbounded values cannot reach the stored metadata.
+ */
+function metaFromRequestHeaders(req: Request, key: string): ObjectMeta {
+  const one = (name: string): string | undefined => {
+    const v = req.headers[name];
+    return typeof v === 'string' ? v : undefined;
+  };
+  const meta: ObjectMeta = {};
+  const contentType = chooseStoredContentType(one('content-type'), key);
+  if (contentType) meta.contentType = contentType;
+  const disposition = normalizeContentDisposition(one('content-disposition'));
+  if (disposition) meta.contentDisposition = disposition;
+  const cache = normalizeCacheControl(one('cache-control'));
+  if (cache) meta.cacheControl = cache;
+  return meta;
+}
+
+/**
+ * True for uploads that use the aws-chunked content encoding (STREAMING-* payload hashes), whose
+ * body carries chunk framing and trailers that this server does not decode.
+ */
+function isAwsChunkedUpload(req: Request): boolean {
+  const sha = String(req.headers['x-amz-content-sha256'] ?? '');
+  const encoding = String(req.headers['content-encoding'] ?? '').toLowerCase();
+  return sha.startsWith('STREAMING-') || encoding.includes('aws-chunked');
 }

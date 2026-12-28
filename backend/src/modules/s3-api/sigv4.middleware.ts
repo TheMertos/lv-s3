@@ -83,6 +83,20 @@ export class SigV4Middleware implements NestMiddleware {
     if (isPublicObjectRead) {
       const exists = await this.storage.bucketExistsOnDisk(bucket);
       if (exists && (await this.storage.isBucketPublicRead(bucket))) {
+        // A valid presigned URL on a public bucket still identifies its signer, so response-*
+        // overrides stay a signed-only feature. An invalid signature changes nothing: the public
+        // read is served as anonymous exactly as before.
+        if (isPresignedUrlQuery(url)) {
+          const verified = await this.verifyPresigned(
+            req,
+            silentResponse(),
+            bucket,
+          ).catch(() => false);
+          if (!verified) {
+            delete (req as S3AuthedRequest).s3AccessKey;
+            delete (req as S3AuthedRequest).s3AccessMeta;
+          }
+        }
         return next();
       }
     }
@@ -607,4 +621,13 @@ function parseAmzDate(amzDate: string): number | null {
   const s = parseInt(amzDate.slice(13, 15), 10);
   const ms = Date.UTC(y, mo, d, h, mi, s);
   return Number.isNaN(ms) ? null : ms;
+}
+
+/** Response sink for a verification whose failure must not answer the request. */
+function silentResponse(): Response {
+  const sink: unknown = new Proxy(function () {}, {
+    get: () => sink,
+    apply: () => sink,
+  });
+  return sink as Response;
 }

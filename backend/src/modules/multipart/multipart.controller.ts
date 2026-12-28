@@ -24,6 +24,7 @@ import { memoryStorage } from 'multer';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { chooseStoredContentType } from '../../common/content-type';
 import { MultipartService } from './multipart.service';
 import { InitiateMultipartDto } from './dto/initiate-multipart.dto';
 import { CompleteMultipartDto } from './dto/complete-multipart.dto';
@@ -58,6 +59,9 @@ export class MultipartController {
       dto.key,
       dto.partSize,
       dto.totalSize,
+      {
+        contentType: chooseStoredContentType(dto.contentType, dto.key),
+      },
     );
     return {
       uploadId: up.uploadId,

@@ -243,7 +243,7 @@ export class BucketsController {
     const detected = assertAdminUploadAllowed(buf, file!.mimetype);
     const bucket = decodeURIComponent(name);
     try {
-      await this.svc.putObject(bucket, k, buf);
+      await this.svc.putObject(bucket, k, buf, file!.mimetype);
     } catch (e) {
       if (e instanceof MalwareDetectedError) {
         throw new ForbiddenException({

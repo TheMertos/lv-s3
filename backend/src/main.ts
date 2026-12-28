@@ -124,7 +124,14 @@ async function bootstrap() {
   const s3Origin = process.env.CORS_S3_ORIGIN ?? origin;
   s3.enableCors({
     origin: s3Origin.split(',').map((o) => o.trim()),
-    exposedHeaders: ['ETag', 'Content-Length'],
+    exposedHeaders: [
+      'ETag',
+      'Content-Length',
+      'Content-Range',
+      'Accept-Ranges',
+      'Content-Type',
+      'Last-Modified',
+    ],
     methods: ['GET', 'PUT', 'POST', 'DELETE', 'HEAD', 'OPTIONS'],
   });
   await s3.listen(s3Port, '0.0.0.0');

@@ -341,6 +341,8 @@ describe('MultipartService.complete', () => {
           await fs.rename(plainTempPath, objectPath);
         },
       ),
+      writeObjectMeta: jest.fn().mockResolvedValue(undefined),
+      takePendingUploadMeta: jest.fn().mockResolvedValue({}),
     } as unknown as StorageService;
 
     return {

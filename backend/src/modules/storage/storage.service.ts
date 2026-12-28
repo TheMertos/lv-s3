@@ -1,6 +1,7 @@
 import * as fs from 'fs/promises';
 import * as fsSync from 'fs';
 import * as path from 'path';
+import { createHash } from 'crypto';
 import { Readable } from 'stream';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -18,6 +19,7 @@ import { streamToFile } from '../../common/stream-to-file';
 import { STREAM_UPLOAD_VALIDATION } from '../../common/upload-validation';
 import { MalwareGate } from '../malware/malware-gate.service';
 import { walkBucketObjects } from './list-objects.util';
+import type { ByteRange } from '../../common/http-object';
 
 /** Hidden config per bucket (not exposed as S3 object). */
 export const BUCKET_META_FILENAME = '.lv-s3-bucket.json';
@@ -28,6 +30,27 @@ export type BucketLifecycleRule = {
   prefix?: string;
   expirationDays?: number;
   abortMultipartAfterDays?: number;
+};
+
+/** Hidden per-bucket folder for object metadata sidecars (never an S3 key, never listed). */
+export const OBJECT_META_DIR = '.lv-s3';
+
+/**
+ * Per-object HTTP metadata stored beside the data (not in the database, so it travels
+ * with the PVC backup and needs no schema migration).
+ */
+export type ObjectMeta = {
+  contentType?: string;
+  contentDisposition?: string;
+  cacheControl?: string;
+};
+
+export type ObjectInfo = {
+  /** Logical (plaintext) size in bytes. */
+  size: number;
+  mtime: Date;
+  /** MD5 hex of the stored file (S3 single-PUT ETag), unquoted. */
+  etag: string;
 };
 
 type BucketMeta = {
@@ -47,10 +70,212 @@ export class StorageService {
   private static readonly BUCKET_NAME_RE =
     /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$|^[a-z0-9]$/i;
 
+  /** ETag cache keyed by path, size and mtime: a changed file can never hit a stale entry. */
+  private readonly etagCache = new Map<string, string>();
+  private static readonly ETAG_CACHE_MAX = 5000;
+
   constructor(
     private readonly config: ConfigService,
     private readonly malwareGate: MalwareGate,
   ) {}
+
+  /**
+   * MD5 hex of a file on disk with a bounded in-memory cache (S3 ETag of a single PUT).
+   */
+  private async cachedMd5(
+    full: string,
+    st: { size: number; mtimeMs: number },
+  ): Promise<string> {
+    const k = `${full}|${st.size}|${st.mtimeMs}`;
+    const hit = this.etagCache.get(k);
+    if (hit) return hit;
+    const etag = await md5HexOfFile(full);
+    if (this.etagCache.size >= StorageService.ETAG_CACHE_MAX) {
+      const oldest = this.etagCache.keys().next().value;
+      if (oldest !== undefined) this.etagCache.delete(oldest);
+    }
+    this.etagCache.set(k, etag);
+    return etag;
+  }
+
+  private metaFilePath(bucket: string, key: string): string {
+    this.resolveSafe(bucket, key);
+    const digest = createHash('sha256').update(key).digest('hex');
+    return path.join(
+      this.bucketPath(bucket),
+      OBJECT_META_DIR,
+      'meta',
+      `${digest}.json`,
+    );
+  }
+
+  /** Sidecar written by the unreleased 0.1.5-patched image (plain content type only). */
+  private legacyContentTypePath(bucket: string, key: string): string {
+    const digest = createHash('sha256').update(key).digest('hex');
+    return path.join(
+      this.bucketPath(bucket),
+      OBJECT_META_DIR,
+      'content-type',
+      digest,
+    );
+  }
+
+  private pendingMetaPath(
+    bucket: string,
+    uploadId: string,
+  ): string | undefined {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(uploadId)) return undefined;
+    return path.join(
+      this.bucketPath(bucket),
+      OBJECT_META_DIR,
+      'mpu',
+      `${uploadId}.json`,
+    );
+  }
+
+  private static cleanMeta(meta: ObjectMeta | undefined): ObjectMeta {
+    const out: ObjectMeta = {};
+    if (meta?.contentType) out.contentType = meta.contentType;
+    if (meta?.contentDisposition)
+      out.contentDisposition = meta.contentDisposition;
+    if (meta?.cacheControl) out.cacheControl = meta.cacheControl;
+    return out;
+  }
+
+  private async writeJsonAtomic(p: string, value: ObjectMeta): Promise<void> {
+    await fs.mkdir(path.dirname(p), { recursive: true });
+    const tmp = uniqueSiblingTempPath(p, 'meta');
+    try {
+      await fs.writeFile(tmp, JSON.stringify(value), {
+        encoding: 'utf8',
+        mode: 0o600,
+      });
+      await fs.rename(tmp, p);
+    } catch (e) {
+      await fs.unlink(tmp).catch(() => {});
+      throw e;
+    }
+  }
+
+  /**
+   * Stores (or, when empty, clears) the HTTP metadata of an object.
+   * An overwrite always replaces the old metadata: S3 semantics for a new object version.
+   */
+  async writeObjectMeta(
+    bucket: string,
+    key: string,
+    meta?: ObjectMeta,
+  ): Promise<void> {
+    const p = this.metaFilePath(bucket, key);
+    const clean = StorageService.cleanMeta(meta);
+    await fs.unlink(this.legacyContentTypePath(bucket, key)).catch(() => {});
+    if (Object.keys(clean).length === 0) {
+      await fs.unlink(p).catch(() => {});
+      return;
+    }
+    await this.writeJsonAtomic(p, clean);
+  }
+
+  /** Reads stored HTTP metadata; unreadable or missing sidecars mean "nothing stored". */
+  async readObjectMeta(bucket: string, key: string): Promise<ObjectMeta> {
+    try {
+      const raw = await fs.readFile(this.metaFilePath(bucket, key), 'utf8');
+      const j = JSON.parse(raw) as Record<string, unknown>;
+      const out: ObjectMeta = {};
+      if (typeof j.contentType === 'string') out.contentType = j.contentType;
+      if (typeof j.contentDisposition === 'string')
+        out.contentDisposition = j.contentDisposition;
+      if (typeof j.cacheControl === 'string') out.cacheControl = j.cacheControl;
+      return out;
+    } catch {
+      /* fall through to the legacy sidecar */
+    }
+    try {
+      const legacy = (
+        await fs.readFile(this.legacyContentTypePath(bucket, key), 'utf8')
+      ).trim();
+      return legacy ? { contentType: legacy } : {};
+    } catch {
+      return {};
+    }
+  }
+
+  async deleteObjectMeta(bucket: string, key: string): Promise<void> {
+    await fs.unlink(this.metaFilePath(bucket, key)).catch(() => {});
+    await fs.unlink(this.legacyContentTypePath(bucket, key)).catch(() => {});
+  }
+
+  /** Remembers the metadata given at CreateMultipartUpload until the upload completes. */
+  async setPendingUploadMeta(
+    bucket: string,
+    uploadId: string,
+    meta?: ObjectMeta,
+  ): Promise<void> {
+    const p = this.pendingMetaPath(bucket, uploadId);
+    const clean = StorageService.cleanMeta(meta);
+    if (!p || Object.keys(clean).length === 0) return;
+    await this.writeJsonAtomic(p, clean);
+  }
+
+  /** Returns and removes the metadata remembered for a multipart upload. */
+  async takePendingUploadMeta(
+    bucket: string,
+    uploadId: string,
+  ): Promise<ObjectMeta> {
+    const p = this.pendingMetaPath(bucket, uploadId);
+    if (!p) return {};
+    try {
+      const j = JSON.parse(await fs.readFile(p, 'utf8')) as ObjectMeta;
+      return StorageService.cleanMeta(j);
+    } catch {
+      return {};
+    } finally {
+      await fs.unlink(p).catch(() => {});
+    }
+  }
+
+  async discardPendingUploadMeta(
+    bucket: string,
+    uploadId: string,
+  ): Promise<void> {
+    const p = this.pendingMetaPath(bucket, uploadId);
+    if (p) await fs.unlink(p).catch(() => {});
+  }
+
+  /**
+   * Size, modification time and ETag for GET/HEAD/PUT responses.
+   * @throws when the key is missing, not a file, or a sealed blob is invalid.
+   */
+  async getObjectInfo(bucket: string, key: string): Promise<ObjectInfo> {
+    const full = this.resolveSafe(bucket, key);
+    const st = await fs.stat(full);
+    if (!st.isFile()) throw new Error('Not a file');
+    const head = await this.headObject(bucket, key);
+    const etag = await this.cachedMd5(full, st);
+    return { size: head.size, mtime: head.mtime, etag };
+  }
+
+  /**
+   * First bytes of a plaintext object for content sniffing. Sealed objects return undefined
+   * (they are only sniffed when the extension tells nothing and the type was stored).
+   */
+  async peekObjectPrefix(
+    bucket: string,
+    key: string,
+    bytes: number,
+  ): Promise<Buffer | undefined> {
+    if ((await this.readBucketMeta(bucket)).encryptAtRest === true)
+      return undefined;
+    const full = this.resolveSafe(bucket, key);
+    const fh = await fs.open(full, 'r');
+    try {
+      const buf = Buffer.alloc(bytes);
+      const { bytesRead } = await fh.read(buf, 0, bytes, 0);
+      return buf.subarray(0, bytesRead);
+    } finally {
+      await fh.close();
+    }
+  }
 
   private async readBucketMeta(bucket: string): Promise<BucketMeta> {
     const p = path.join(this.bucketPath(bucket), BUCKET_META_FILENAME);
@@ -303,13 +528,19 @@ export class StorageService {
    * @param body - Complete plaintext object bytes.
    * @returns Promise resolved after malware gate and atomic publication.
    */
-  async putObject(bucket: string, key: string, body: Buffer): Promise<void> {
+  async putObject(
+    bucket: string,
+    key: string,
+    body: Buffer,
+    meta?: ObjectMeta,
+  ): Promise<void> {
     const full = this.resolveSafe(bucket, key);
     await fs.mkdir(path.dirname(full), { recursive: true });
     const temporaryPath = uniqueSiblingTempPath(full, 'buffer');
     try {
       await fs.writeFile(temporaryPath, body);
       await this.publishPlaintextTemp(bucket, key, temporaryPath);
+      await this.writeObjectMeta(bucket, key, meta);
     } catch (error) {
       await fs.unlink(temporaryPath).catch(() => {});
       throw error;
@@ -329,7 +560,8 @@ export class StorageService {
     key: string,
     source: NodeJS.ReadableStream,
     maxBytes: number,
-  ): Promise<{ size: number }> {
+    meta?: ObjectMeta,
+  ): Promise<{ size: number; etag: string }> {
     const full = this.resolveSafe(bucket, key);
     await fs.mkdir(path.dirname(full), { recursive: true });
     const plainTempPath = uniqueSiblingTempPath(full, 'plain');
@@ -341,7 +573,9 @@ export class StorageService {
         STREAM_UPLOAD_VALIDATION,
       );
       await this.publishPlaintextTemp(bucket, key, plainTempPath);
-      return { size: bytesWritten };
+      await this.writeObjectMeta(bucket, key, meta);
+      const stored = await fs.stat(full);
+      return { size: bytesWritten, etag: await this.cachedMd5(full, stored) };
     } catch (error) {
       await fs.unlink(plainTempPath).catch(() => {});
       throw error;
@@ -408,6 +642,7 @@ export class StorageService {
   async getObjectStream(
     bucket: string,
     key: string,
+    range?: ByteRange,
   ): Promise<{ stream: Readable; size: number; mtime: Date }> {
     const full = this.resolveSafe(bucket, key);
     const st = await fs.stat(full);
@@ -427,10 +662,21 @@ export class StorageService {
       }
       const master = this.config.getOrThrow<string>('MASTER_ENCRYPTION_KEY');
       const { encKey, macKey } = deriveAtRestKeys(master, bucket);
-      return openVerifiedPlaintextReadStream(full, encKey, macKey);
+      const opened = await openVerifiedPlaintextReadStream(
+        full,
+        encKey,
+        macKey,
+      );
+      if (!range) return opened;
+      return {
+        ...opened,
+        stream: sliceStream(opened.stream, range.start, range.end),
+      };
     }
     return {
-      stream: fsSync.createReadStream(full),
+      stream: range
+        ? fsSync.createReadStream(full, { start: range.start, end: range.end })
+        : fsSync.createReadStream(full),
       size: st.size,
       mtime: st.mtime,
     };
@@ -471,6 +717,7 @@ export class StorageService {
   async deleteObject(bucket: string, key: string): Promise<void> {
     const full = this.resolveSafe(bucket, key);
     await fs.unlink(full).catch(() => {});
+    await this.deleteObjectMeta(bucket, key).catch(() => {});
     const bucketRoot = path.normalize(this.bucketPath(bucket) + path.sep);
     let cur = path.dirname(full);
     while (true) {
@@ -539,4 +786,31 @@ export class StorageService {
     }
     await fs.mkdir(full, { recursive: true });
   }
+}
+
+/**
+ * Yields bytes start..end (inclusive) of a plaintext stream; stops reading once the range is served.
+ * Used for ranges on sealed objects, whose MAC is verified before the first byte is produced.
+ */
+function sliceStream(source: Readable, start: number, end: number): Readable {
+  async function* gen(): AsyncGenerator<Buffer> {
+    let pos = 0;
+    try {
+      for await (const chunk of source) {
+        const b = Buffer.isBuffer(chunk)
+          ? chunk
+          : Buffer.from(chunk as Uint8Array);
+        const chunkStart = pos;
+        pos += b.length;
+        if (pos <= start) continue;
+        const from = Math.max(start, chunkStart) - chunkStart;
+        const to = Math.min(end + 1, pos) - chunkStart;
+        if (to > from) yield b.subarray(from, to);
+        if (pos > end) break;
+      }
+    } finally {
+      source.destroy();
+    }
+  }
+  return Readable.from(gen());
 }

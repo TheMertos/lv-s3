@@ -1,5 +1,5 @@
 import * as aws4 from 'aws4';
-import { createHash } from 'crypto';
+import { createHash, createHmac } from 'crypto';
 import type { Request } from 'aws4';
 
 /**
@@ -14,6 +14,8 @@ export function signS3Request(params: {
   secretAccessKey: string;
   region?: string;
   contentType?: string;
+  /** Extra signed request headers (e.g. Cache-Control, Content-Disposition). */
+  extraHeaders?: Record<string, string>;
 }): Record<string, string> {
   const region = params.region ?? 'us-east-1';
   const body = params.body ?? Buffer.alloc(0);
@@ -28,6 +30,7 @@ export function signS3Request(params: {
   ) {
     headers['Content-Type'] = params.contentType ?? 'application/octet-stream';
   }
+  Object.assign(headers, params.extraHeaders ?? {});
   const req: Request = {
     method: params.method,
     host: params.host,
@@ -47,4 +50,72 @@ export function signS3Request(params: {
     out[k] = Array.isArray(v) ? v.join(',') : String(v);
   }
   return out;
+}
+
+/**
+ * Builds a presigned URL query (SigV4, UNSIGNED-PAYLOAD, signed header `host`) for a GET/HEAD.
+ * Same canonicalisation as the SDKs and `SigV4Middleware`.
+ */
+export function presignQuery(params: {
+  method: 'GET' | 'HEAD';
+  host: string;
+  path: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  extraQuery?: Record<string, string>;
+  expires?: number;
+}): string {
+  const enc = (v: string) =>
+    encodeURIComponent(v).replace(
+      /[!'()*]/g,
+      (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
+    );
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const dateStamp = amzDate.slice(0, 8);
+  const region = 'us-east-1';
+  const scope = `${dateStamp}/${region}/s3/aws4_request`;
+  const q: Record<string, string> = {
+    ...(params.extraQuery ?? {}),
+    'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+    'X-Amz-Credential': `${params.accessKeyId}/${scope}`,
+    'X-Amz-Date': amzDate,
+    'X-Amz-Expires': String(params.expires ?? 300),
+    'X-Amz-SignedHeaders': 'host',
+    'X-Amz-Content-Sha256': 'UNSIGNED-PAYLOAD',
+  };
+  const canonicalQuery = Object.keys(q)
+    .sort()
+    .map((k) => `${enc(k)}=${enc(q[k])}`)
+    .join('&');
+  const canonicalUri = params.path
+    .split('/')
+    .map((seg) => enc(decodeURIComponent(seg)))
+    .join('/');
+  const canonicalRequest = [
+    params.method,
+    canonicalUri,
+    canonicalQuery,
+    `host:${params.host}\n`,
+    'host',
+    'UNSIGNED-PAYLOAD',
+  ].join('\n');
+  const sts = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    scope,
+    createHash('sha256').update(canonicalRequest).digest('hex'),
+  ].join('\n');
+  const h = (k: Buffer | string, d: string) =>
+    createHmac('sha256', k).update(d).digest();
+  const sig = createHmac(
+    'sha256',
+    h(
+      h(h(h('AWS4' + params.secretAccessKey, dateStamp), region), 's3'),
+      'aws4_request',
+    ),
+  )
+    .update(sts)
+    .digest('hex');
+  return `${canonicalQuery}&X-Amz-Signature=${sig}`;
 }

@@ -149,7 +149,10 @@ describe('S3Controller streaming uploads', () => {
   it('streams PutObject directly to storage with the configured limit', async () => {
     process.env.S3_MAX_SINGLE_PUT_BYTES = '3';
     const storage = {
-      putObjectFromStream: jest.fn().mockResolvedValue({ size: 3 }),
+      putObjectFromStream: jest.fn().mockResolvedValue({
+        size: 3,
+        etag: '900150983cd24fb0d6963f7d28e17f72',
+      }),
     } as unknown as StorageService;
     const controller = createController(storage, {} as MultipartService);
     const req = createMockRequest(Buffer.from('abc'), {
@@ -166,8 +169,13 @@ describe('S3Controller streaming uploads', () => {
       'object.txt',
       req,
       3,
+      { contentType: 'text/plain' },
     );
     expect(res.statusCode).toBe(200);
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'ETag',
+      '"900150983cd24fb0d6963f7d28e17f72"',
+    );
   });
 
   it('maps an oversized PutObject stream to EntityTooLarge', async () => {

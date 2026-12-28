@@ -7,7 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MultipartUploadEntity } from '../../entities/multipart-upload.entity';
 import { MultipartPartEntity } from '../../entities/multipart-part.entity';
-import { StorageService } from '../storage/storage.service';
+import { StorageService, type ObjectMeta } from '../storage/storage.service';
 import { uniqueSiblingTempPath } from '../../common/atomic-file';
 import { md5HexOfFile } from '../../common/file-md5';
 import { STREAM_UPLOAD_VALIDATION } from '../../common/upload-validation';
@@ -40,6 +40,7 @@ export class MultipartService {
     key: string,
     partSize?: number,
     totalSize?: number,
+    meta?: ObjectMeta,
   ): Promise<MultipartUploadEntity> {
     const exists = await this.storage.bucketExistsOnDisk(bucket);
     if (!exists) throw new NotFoundException('Bucket not found');
@@ -53,7 +54,9 @@ export class MultipartService {
       partSize: partSize ?? null,
       totalSize: totalSize ?? null,
     });
-    return this.uploads.save(upload);
+    const saved = await this.uploads.save(upload);
+    await this.storage.setPendingUploadMeta(bucket, saved.uploadId, meta);
+    return saved;
   }
 
   /**
@@ -191,6 +194,11 @@ export class MultipartService {
         up.objectKey,
         plainTempPath,
       );
+      await this.storage.writeObjectMeta(
+        bucket,
+        up.objectKey,
+        await this.storage.takePendingUploadMeta(bucket, uploadId),
+      );
     } catch (error) {
       await fs.unlink(plainTempPath).catch(() => {});
       throw error;
@@ -228,6 +236,7 @@ export class MultipartService {
     up.status = 'aborted';
     await this.uploads.save(up);
     await this.cleanupUploadParts(up.id, uploadId);
+    await this.storage.discardPendingUploadMeta(bucket, uploadId);
   }
 
   /**
@@ -255,6 +264,7 @@ export class MultipartService {
       up.status = 'aborted';
       await this.uploads.save(up);
       await this.cleanupUploadParts(up.id, up.uploadId);
+      await this.storage.discardPendingUploadMeta(up.bucket, up.uploadId);
     }
     return stale.length;
   }

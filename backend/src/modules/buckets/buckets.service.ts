@@ -4,6 +4,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { StorageService } from '../storage/storage.service';
+import { chooseStoredContentType } from '../../common/content-type';
 
 /**
  * Lists buckets with visibility; updates public/private; admin file browser ops.
@@ -138,12 +139,23 @@ export class BucketsService {
   /**
    * Uploads one object (admin UI).
    */
-  async putObject(bucket: string, key: string, body: Buffer): Promise<void> {
+  async putObject(
+    bucket: string,
+    key: string,
+    body: Buffer,
+    contentType?: string,
+  ): Promise<void> {
     const ok = await this.storage.bucketExistsOnDisk(bucket);
     if (!ok) throw new NotFoundException('Bucket not found');
     const k = key.replace(/^\/+/, '');
     if (!k) throw new BadRequestException('key required');
-    await this.storage.putObject(bucket, k, body);
+    await this.storage.putObject(bucket, k, body, {
+      contentType: chooseStoredContentType(
+        contentType,
+        k,
+        body.subarray(0, 4096),
+      ),
+    });
   }
 
   /**

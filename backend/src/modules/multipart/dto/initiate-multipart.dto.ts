@@ -29,4 +29,13 @@ export class InitiateMultipartDto {
   @IsInt()
   @Min(1)
   totalSize?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Content-Type stored with the finished object (falls back to the key extension, then content detection)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  contentType?: string;
 }

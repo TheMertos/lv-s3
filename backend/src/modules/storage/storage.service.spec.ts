@@ -68,7 +68,10 @@ describe('StorageService.putObjectFromStream', () => {
       payload.length,
     );
 
-    expect(result).toEqual({ size: payload.length });
+    expect(result).toEqual({
+      size: payload.length,
+      etag: expect.stringMatching(/^[0-9a-f]{32}$/),
+    });
     await expect(
       fs.readFile(path.join(tmpRoot, 'my-bucket', 'nested', 'object.txt')),
     ).resolves.toEqual(payload);
@@ -86,7 +89,10 @@ describe('StorageService.putObjectFromStream', () => {
       payload.length,
     );
 
-    expect(result).toEqual({ size: payload.length });
+    expect(result).toEqual({
+      size: payload.length,
+      etag: expect.stringMatching(/^[0-9a-f]{32}$/),
+    });
     const stored = await fs.readFile(
       path.join(tmpRoot, 'my-bucket', 'object.txt'),
     );
