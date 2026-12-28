@@ -344,8 +344,15 @@ export class S3Controller {
     res.setHeader('Last-Modified', new Date(mtimeSeconds * 1000).toUTCString());
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // No stored value: revalidate every time (ETag/Last-Modified make that cheap) and never let a
+    // shared cache keep a private object.
+    const isPublic = await this.storage
+      .isBucketPublicRead(bucket)
+      .catch(() => false);
     const cacheControl =
-      overrideCache ?? normalizeCacheControl(stored.cacheControl);
+      overrideCache ??
+      normalizeCacheControl(stored.cacheControl) ??
+      `${isPublic ? 'public' : 'private'}, max-age=0, must-revalidate`;
     if (cacheControl) res.setHeader('Cache-Control', cacheControl);
     if (disposition) res.setHeader('Content-Disposition', disposition);
     if (active) {

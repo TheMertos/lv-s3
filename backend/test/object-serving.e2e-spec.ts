@@ -9,6 +9,8 @@ import * as http from 'http';
 import { createHash } from 'crypto';
 import { AdminAppModule } from '../src/admin-app.module';
 import { S3AppModule } from '../src/s3-app.module';
+import { StorageService } from '../src/modules/storage/storage.service';
+import { s3CorsOptionsDelegate } from '../src/modules/s3-api/s3-cors';
 import { presignQuery, signS3Request } from './helpers/sigv4-s3-sign';
 
 /**
@@ -156,6 +158,9 @@ describe('Object serving (e2e)', () => {
     );
     await adminApp.init();
     s3App = await NestFactory.create(S3AppModule, { bodyParser: false });
+    s3App.enableCors(
+      s3CorsOptionsDelegate(s3App.get(StorageService), ['https://corenty.com']),
+    );
     await s3App.init();
     await s3App.listen(0, '127.0.0.1');
     const addr = s3App.getHttpServer().address() as { port: number };
@@ -710,6 +715,154 @@ describe('Object serving (e2e)', () => {
       expect(r.status).toBe(501);
       expect(r.body.toString()).toContain('<Code>NotImplemented</Code>');
       expect((await signed('GET', `/${PRIV}/copy/dst.txt`)).status).toBe(404);
+    });
+  });
+
+  describe('CORS for public reads', () => {
+    const origin = { Origin: 'https://other.example' };
+    it('GET on a public bucket from a foreign origin gets ACAO * and exposed headers', async () => {
+      const r = await raw('GET', `/${PUB}/disp/deck.pdf`, origin);
+      expect(r.headers['access-control-allow-origin']).toBe('*');
+      expect(r.headers['access-control-allow-credentials']).toBeUndefined();
+      expect(String(r.headers['access-control-expose-headers'])).toMatch(
+        /Content-Range/i,
+      );
+    });
+    it('preflight for GET with Range on a public bucket is answered for any origin', async () => {
+      const r = await raw('OPTIONS', `/${PUB}/disp/deck.pdf`, {
+        ...origin,
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'range,if-none-match',
+      });
+      expect(r.status).toBe(204);
+      expect(r.headers['access-control-allow-origin']).toBe('*');
+      expect(String(r.headers['access-control-allow-methods'])).toMatch(/GET/);
+      expect(String(r.headers['access-control-allow-methods'])).not.toMatch(
+        /PUT|DELETE|POST/,
+      );
+      expect(
+        String(r.headers['access-control-allow-headers']).toLowerCase(),
+      ).toContain('range');
+    });
+    it('no wildcard for writes on a public bucket, nor for reads of a private bucket', async () => {
+      const put = await raw('OPTIONS', `/${PUB}/x.txt`, {
+        ...origin,
+        'Access-Control-Request-Method': 'PUT',
+      });
+      expect(put.headers['access-control-allow-origin']).toBeUndefined();
+      const priv = await raw('OPTIONS', `/${PRIV}/cond/p.txt`, {
+        ...origin,
+        'Access-Control-Request-Method': 'GET',
+      });
+      expect(priv.headers['access-control-allow-origin']).toBeUndefined();
+      const privGet = await raw('GET', `/${PRIV}/cond/p.txt`, origin);
+      expect(privGet.headers['access-control-allow-origin']).toBeUndefined();
+    });
+    it('the configured origin keeps working for every method', async () => {
+      const r = await raw('OPTIONS', `/${PRIV}/cond/p.txt`, {
+        Origin: 'https://corenty.com',
+        'Access-Control-Request-Method': 'PUT',
+      });
+      expect(r.headers['access-control-allow-origin']).toBe(
+        'https://corenty.com',
+      );
+    });
+  });
+
+  describe('Cache-Control default and future If-Modified-Since', () => {
+    it('public objects without a stored value revalidate (ETag + must-revalidate)', async () => {
+      const r = await raw('HEAD', `/${PUB}/disp/deck.pdf`);
+      expect(r.headers['cache-control']).toBe(
+        'public, max-age=0, must-revalidate',
+      );
+    });
+    it('private objects are never marked public', async () => {
+      const r = await presigned('GET', PRIV, 'ov/o.bin');
+      expect(r.headers['cache-control']).toBe(
+        'private, max-age=0, must-revalidate',
+      );
+    });
+    it('If-Modified-Since in the future returns 304', async () => {
+      const r = await raw('GET', `/${PUB}/disp/deck.pdf`, {
+        'If-Modified-Since': 'Fri, 01 Jan 2100 00:00:00 GMT',
+      });
+      expect(r.status).toBe(304);
+    });
+  });
+
+  describe('file types (pdf png jpg svg html mp4 zip txt json docx unknown)', () => {
+    const cases: [string, string, string, boolean][] = [
+      ['a.pdf', 'application/pdf', 'inline', false],
+      ['a.png', 'image/png', 'inline', false],
+      ['a.jpg', 'image/jpeg', 'inline', false],
+      ['a.svg', 'image/svg+xml', 'attachment', true],
+      ['a.html', 'text/html; charset=utf-8', 'attachment', true],
+      ['a.mp4', 'video/mp4', 'inline', false],
+      ['a.zip', 'application/zip', '', false],
+      ['a.txt', 'text/plain; charset=utf-8', 'inline', false],
+      ['a.json', 'application/json; charset=utf-8', 'inline', false],
+      [
+        'a.docx',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        '',
+        false,
+      ],
+      ['a.unknownext', 'application/octet-stream', '', false],
+    ];
+    it.each(cases)(
+      '%s uploaded with no useful type is served as %s',
+      async (key, type, disp, sandbox) => {
+        const body = Buffer.from(
+          Array.from({ length: 300 }, (_, i) => (i * 7) % 256),
+        );
+        await put(PUB, `ft/${key}`, body, 'application/octet-stream');
+        const g = await raw('GET', `/${PUB}/ft/${key}`);
+        expect(g.headers['content-type']).toBe(type);
+        expect(
+          String(g.headers['content-disposition'] ?? '').startsWith(disp),
+        ).toBe(true);
+        expect(!!g.headers['content-security-policy']).toBe(sandbox);
+        const r = await raw('GET', `/${PUB}/ft/${key}`, {
+          Range: 'bytes=10-19',
+        });
+        expect(r.status).toBe(206);
+        expect(r.body.equals(body.subarray(10, 20))).toBe(true);
+        const h = await raw('HEAD', `/${PUB}/ft/${key}`);
+        for (const n of [
+          'content-type',
+          'content-length',
+          'etag',
+          'last-modified',
+          'content-disposition',
+          'cache-control',
+        ]) {
+          expect(h.headers[n]).toBe(g.headers[n]);
+        }
+      },
+    );
+  });
+
+  describe('keys with special characters', () => {
+    it.each([
+      'sp ace/ü ni.txt',
+      'plus+and&amp=eq.txt',
+      'a%2Fb.txt',
+      'dir/ünï/日本語.txt',
+      "q'uo(te).txt",
+    ])('%s round trips', async (key) => {
+      const enc = key
+        .split('/')
+        .map((s) =>
+          encodeURIComponent(s).replace(
+            /[!'()*]/g,
+            (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
+          ),
+        )
+        .join('/');
+      await put(PUB, enc, Buffer.from('sp'), 'text/plain');
+      const g = await raw('GET', `/${PUB}/${enc}`);
+      expect(g.status).toBe(200);
+      expect(g.body.toString()).toBe('sp');
     });
   });
 

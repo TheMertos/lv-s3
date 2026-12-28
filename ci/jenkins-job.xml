@@ -1,0 +1,27 @@
+<?xml version='1.1' encoding='UTF-8'?>
+<!-- Jenkins job `lv-s3-main`: Pipeline script from SCM (public repo, no credentials), branch main, Jenkinsfile at the root. Manual trigger only.
+     Created through the REST API (POST /createItem?name=lv-s3-main with this body); not part of the Corenty JCasC. -->
+<flow-definition plugin="workflow-job">
+  <description>lv-s3: tests + Kaniko image into the in-cluster registry (corenty/lv-s3). Manual. See Jenkinsfile.</description>
+  <keepDependencies>false</keepDependencies>
+  <definition class="org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition" plugin="workflow-cps">
+    <scm class="hudson.plugins.git.GitSCM" plugin="git">
+      <configVersion>2</configVersion>
+      <userRemoteConfigs>
+        <hudson.plugins.git.UserRemoteConfig>
+          <url>https://github.com/TheMertos/lv-s3.git</url>
+        </hudson.plugins.git.UserRemoteConfig>
+      </userRemoteConfigs>
+      <branches><hudson.plugins.git.BranchSpec><name>*/main</name></hudson.plugins.git.BranchSpec></branches>
+      <doGenerateSubmoduleConfigurations>false</doGenerateSubmoduleConfigurations>
+      <extensions>
+        <hudson.plugins.git.extensions.impl.CloneOption>
+          <shallow>true</shallow><depth>1</depth><noTags>true</noTags><reference></reference><honorRefspec>false</honorRefspec>
+        </hudson.plugins.git.extensions.impl.CloneOption>
+      </extensions>
+    </scm>
+    <scriptPath>Jenkinsfile</scriptPath>
+    <lightweight>false</lightweight>
+  </definition>
+  <disabled>false</disabled>
+</flow-definition>

@@ -3,6 +3,8 @@
 // Job: `lv-s3-main` (Pipeline script from SCM, https://github.com/TheMertos/lv-s3.git, branch main, no credentials: public repo), started by hand.
 // Stages: Checkout, Backend (lint, tsc, unit, e2e), Release script, Frontend, Image (Kaniko, only when BUILD_IMAGE), Summary.
 // The image is pushed as corenty/lv-s3:<version>-<sha12> and its digest is archived in image-digest.txt (the deploy pins that digest).
+// Replaces the removed GitHub Actions `Release` workflow: it built linux/amd64+arm64 on a v*.*.* tag, pushed Docker Hub tags X.Y.Z, X.Y, X, latest and created a GitHub Release.
+// Ported: build from backend/Dockerfile with the same build args, tags <version>, <version>-<sha12>, latest (in-cluster registry). Not ported: Docker Hub push and GitHub Release (no credential in Jenkins), arm64.
 // Deploying is NOT part of this pipeline: deploy/k8s/corenty/deploy.sh <digest> (backup, rolling restart, rollback line) is run by an operator.
 pipeline {
   agent { kubernetes { yamlFile 'ci/agent-pod.yaml'; defaultContainer 'node' } }
@@ -62,6 +64,7 @@ pipeline {
             mkdir -p .ci-results
             /kaniko/executor --context="dir://$PWD" --dockerfile=backend/Dockerfile \\
               --destination="$REG/corenty/lv-s3:$TAG" \\
+              --destination="$REG/corenty/lv-s3:$VERSION" --destination="$REG/corenty/lv-s3:latest" \\
               --label org.opencontainers.image.revision="$GIT_SHA" \\
               --label org.opencontainers.image.source=https://github.com/TheMertos/lv-s3 \\
               --label org.opencontainers.image.version="$VERSION" \\

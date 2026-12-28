@@ -219,18 +219,7 @@ PutObject and UploadPart stream to disk. `S3_MAX_SINGLE_PUT_BYTES` caps non-mult
 
 ## Releases
 
-On `main` (or `master`):
-
-```bash
-yarn release
-```
-
-This stages all non-ignored working-tree changes, patch-bumps the version (`0.1.0` → `0.1.1`), commits `release: v0.1.1`, and pushes the branch plus git tag `v0.1.1`. GitHub Actions then:
-
-1. Creates a GitHub Release (notes from commits since the previous tag)
-2. Builds `linux/amd64` and `linux/arm64` and pushes to Docker Hub as `TheMertos/lv-s3` with tags `0.1.1`, `0.1`, `0`, and `latest`
-
-Set repository secrets `DOCKERHUB_USERNAME=TheMertos` and `DOCKERHUB_TOKEN` (Hub access token). Preview without pushing: `yarn release:dry`.
+There are no GitHub Actions. Releases go through the owner's Jenkins (job `lv-s3-main`, `Jenkinsfile`): tests, then a Kaniko build of `backend/Dockerfile` into the cluster registry as `corenty/lv-s3:<version>`, `<version>-<sha12>` and `latest`; the deploy to the Corenty namespace is digest-pinned (`deploy/k8s/corenty`). Bump the version in `package.json`, `backend/package.json` and `frontend/package.json`, update `CHANGELOG.md`, push to `main`, run the job. Publishing to Docker Hub or creating a GitHub Release is a manual step of the owner (`docker pull` the registry image, retag, push).
 
 ## Layout
 

@@ -8,6 +8,8 @@ import * as express from 'express';
 import * as fs from 'fs';
 import { AdminAppModule } from './admin-app.module';
 import { S3AppModule } from './s3-app.module';
+import { StorageService } from './modules/storage/storage.service';
+import { s3CorsOptionsDelegate } from './modules/s3-api/s3-cors';
 import { runMigrations } from './migration-runner';
 import { SpaNotFoundFilter } from './spa-not-found.filter';
 import { ApiExceptionFilter } from './common/api-exception.filter';
@@ -122,18 +124,12 @@ async function bootstrap() {
     }),
   );
   const s3Origin = process.env.CORS_S3_ORIGIN ?? origin;
-  s3.enableCors({
-    origin: s3Origin.split(',').map((o) => o.trim()),
-    exposedHeaders: [
-      'ETag',
-      'Content-Length',
-      'Content-Range',
-      'Accept-Ranges',
-      'Content-Type',
-      'Last-Modified',
-    ],
-    methods: ['GET', 'PUT', 'POST', 'DELETE', 'HEAD', 'OPTIONS'],
-  });
+  s3.enableCors(
+    s3CorsOptionsDelegate(
+      s3.get(StorageService),
+      s3Origin.split(',').map((o) => o.trim()),
+    ),
+  );
   await s3.listen(s3Port, '0.0.0.0');
 
   logger.log(`Admin + UI 0.0.0.0:${adminPort}`);

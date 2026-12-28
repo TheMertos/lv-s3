@@ -22,6 +22,9 @@ Why a minor version: new, user-visible behaviour (Range, ETag, headers, safer se
 - Bucket listing on public buckets, SigV4 verification, bucket visibility and rate limits are unchanged.
 
 ### Added
+- CORS: GET/HEAD (and preflight) of objects in public-read buckets is open to any origin without credentials; writes and private buckets keep the configured `CORS_S3_ORIGIN`.
+- Default `Cache-Control: public|private, max-age=0, must-revalidate` when none is stored.
+- The GitHub Actions `Release` workflow is removed; Jenkins builds the image (see README, Releases).
 - `CORS` exposes `Content-Range`, `Accept-Ranges`, `Content-Type`, `Last-Modified`.
 - Admin multipart initiate accepts an optional `contentType`.
 - `Jenkinsfile`, `docs/object-serving.md`, `docs/ROADMAP.md`.
