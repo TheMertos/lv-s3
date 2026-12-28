@@ -5,4 +5,4 @@ resources: [deployment.yaml]
 images:
   - name: themertos/lv-s3
     newName: localhost:32000/corenty/lv-s3
-    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    digest: sha256:927ce706d163a1bab8fcb484cc67db227c7e443c2b167f7db7fc483cf4f2fb0f
