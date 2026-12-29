@@ -135,3 +135,63 @@ export function presignQuery(params: {
     .digest('hex');
   return `${canonicalQuery}&X-Amz-Signature=${sig}`;
 }
+
+/** Presigned PUT query (SigV4, UNSIGNED-PAYLOAD, signed header `host`). */
+export function presignPutQuery(params: {
+  host: string;
+  path: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  expires?: number;
+}): string {
+  const enc = (v: string) =>
+    encodeURIComponent(v).replace(
+      /[!'()*]/g,
+      (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
+    );
+  const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const dateStamp = amzDate.slice(0, 8);
+  const scope = `${dateStamp}/us-east-1/s3/aws4_request`;
+  const q: Record<string, string> = {
+    'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+    'X-Amz-Credential': `${params.accessKeyId}/${scope}`,
+    'X-Amz-Date': amzDate,
+    'X-Amz-Expires': String(params.expires ?? 300),
+    'X-Amz-SignedHeaders': 'host',
+    'X-Amz-Content-Sha256': 'UNSIGNED-PAYLOAD',
+  };
+  const canonicalQuery = Object.keys(q)
+    .sort()
+    .map((k) => `${enc(k)}=${enc(q[k])}`)
+    .join('&');
+  const canonicalUri = params.path
+    .split('/')
+    .map((seg) => enc(decodeURIComponent(seg)))
+    .join('/');
+  const canonicalRequest = [
+    'PUT',
+    canonicalUri,
+    canonicalQuery,
+    `host:${params.host}\n`,
+    'host',
+    'UNSIGNED-PAYLOAD',
+  ].join('\n');
+  const sts = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    scope,
+    createHash('sha256').update(canonicalRequest).digest('hex'),
+  ].join('\n');
+  const hm = (k: Buffer | string, d: string) =>
+    createHmac('sha256', k).update(d).digest();
+  const sig = createHmac(
+    'sha256',
+    hm(
+      hm(hm(hm('AWS4' + params.secretAccessKey, dateStamp), 'us-east-1'), 's3'),
+      'aws4_request',
+    ),
+  )
+    .update(sts)
+    .digest('hex');
+  return `${canonicalQuery}&X-Amz-Signature=${sig}`;
+}

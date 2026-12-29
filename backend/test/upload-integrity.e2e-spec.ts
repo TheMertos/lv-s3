@@ -487,6 +487,35 @@ describe('Upload integrity (e2e)', () => {
       expect((await get('chunked/signed-trailer-bad.bin')).status).toBe(404);
     });
 
+    it('signed chunk signatures cannot be claimed on a presigned request (no seed signature to chain from)', async () => {
+      // A presigned URL carries its signature in the query; there is no Authorization header whose
+      // signature could seed the chunk chain. The server must refuse instead of skipping verification.
+      const { presignPutQuery } = await import('./helpers/sigv4-s3-sign');
+      const p = `/${B}/chunked/presigned-streaming.bin`;
+      const q = presignPutQuery({
+        host: h.host,
+        path: p,
+        accessKeyId: h.ak,
+        secretAccessKey: h.sk,
+      });
+      const framed = Buffer.from('5\r\nhello\r\n0\r\n\r\n');
+      const r = await h.raw(
+        'PUT',
+        `${p}?${q}`,
+        {
+          Host: h.host,
+          'x-amz-content-sha256': 'STREAMING-AWS4-HMAC-SHA256-PAYLOAD',
+          'x-amz-decoded-content-length': '5',
+          'Content-Encoding': 'aws-chunked',
+          'Content-Length': String(framed.length),
+        },
+        framed,
+      );
+      expect(r.status).toBe(400);
+      expect(code(r)).toBe('InvalidRequest');
+      expect((await get('chunked/presigned-streaming.bin')).status).toBe(404);
+    });
+
     it('UploadPart accepts aws-chunked bodies too', async () => {
       const init = await h.signed('POST', `/${B}/chunked/mp.bin?uploads`);
       const uploadId = /<UploadId>([^<]+)</.exec(init.body.toString())![1];
