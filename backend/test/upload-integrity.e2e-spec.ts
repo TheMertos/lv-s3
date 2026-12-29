@@ -440,16 +440,19 @@ describe('Upload integrity (e2e)', () => {
         trailer,
         opts.tamper,
       );
-      if (opts.badTrailerSig)
+      if (opts.badTrailerSig) {
+        // Flip the first hex digit to a DIFFERENT one. Replacing it with a fixed '0' left the signature valid
+        // in 1 of 16 runs (when the real digit already was '0'), which made this test flaky.
         framed = Buffer.from(
           framed
             .toString('latin1')
             .replace(
-              /x-amz-trailer-signature:[0-9a-f]/,
-              'x-amz-trailer-signature:0',
+              /(x-amz-trailer-signature:)([0-9a-f])/,
+              (_m, head: string, d: string) => head + (d === '0' ? '1' : '0'),
             ),
           'latin1',
         );
+      }
       expect(framed.length).toBe(dummy.length);
       return h.raw('PUT', p, first.headers, framed);
     }
