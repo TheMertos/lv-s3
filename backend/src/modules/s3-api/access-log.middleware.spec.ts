@@ -139,6 +139,24 @@ describe('AccessLogMiddleware', () => {
     expect(set).toHaveBeenCalledWith('x-amz-request-id', id);
   });
 
+  it('ignores a request id supplied by the client (it could carry log-forging or oversized text)', () => {
+    const res = fakeRes();
+    const set = jest.spyOn(res, 'setHeader');
+    mw.use(
+      fakeReq({
+        headers: { 'x-amz-request-id': 'EVIL\n{"msg":"access","forged":true}' },
+      }),
+      res,
+      () => undefined,
+    );
+    res.emit('finish');
+    const id = JSON.parse(lines[0]).id as string;
+    expect(id).toMatch(/^[0-9A-F]{16}$/);
+    expect(id).not.toContain('EVIL');
+    expect(set).toHaveBeenCalledWith('x-amz-request-id', id);
+    expect(lines.join('')).not.toContain('forged');
+  });
+
   it('logs an aborted request too (connection closed before finish), once', () => {
     const res = fakeRes(200, 0);
     mw.use(fakeReq(), res, () => undefined);
