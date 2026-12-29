@@ -31,6 +31,6 @@ MUTATIONS += [
     ('http: WWW-Authenticate removed from the 401', [('http', r", \{\s*'WWW-Authenticate': 'Bearer realm=\"lv-s3-mcp\"',?\s*\}", '')], HTTP),
     ('http: stateful sessions (session id generator on)', [('http', r"sessionIdGenerator: undefined", "sessionIdGenerator: () => 'fixed-session'")], HTTP),
     ('lockout: limit never reached', [('lockout', r"if \(e\.failures >= this\.opts\.limit\) \{", 'if (false as boolean) {')], HTTP),
-    ('lockout: map unbounded', [('lockout', r"if \(this\.map\.size < max\) return;", 'return;')], HTTP),
-    ('lockout: window never ends', [('lockout', r"if \(e\.lockedUntil > this\.clock\(\)\) return true;", 'return true;')], HTTP),
+    ('lockout: map unbounded', [('lockout', r"if \(this\.map\.size < max\) return;", 'if (true as boolean) return;')], HTTP),
+    ('lockout: window never ends', [('lockout', r"if \(e\.lockedUntil > this\.clock\(\)\) return true;", 'if (true as boolean) return true;')], HTTP),
 ]
