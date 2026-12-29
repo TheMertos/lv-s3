@@ -30,5 +30,5 @@ melted by a floods of calls or approvals. The owner wants numbers, not adjective
 ## Impact
 
 - New: `scripts/load/*`, `reports/load/*`, optional fixes in `backend/src` found by the tests, manifest limit changes in `deploy/k8s/corenty/deployment.yaml` if the numbers demand them.
-- No change to the live cluster, no traffic to `cdn.corenty.com`, no change to other namespaces.
+- No change to the live cluster, no traffic to `<public S3 host>`, no change to other namespaces.
 - Out of scope: testing the node's network uplink, testing Traefik/ingress behaviour, multi-replica scaling (lv-s3 is single-replica by design), TLS termination performance.

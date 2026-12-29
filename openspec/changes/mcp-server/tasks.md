@@ -4,7 +4,7 @@
 - [ ] 1.1 Add `@modelcontextprotocol/sdk` (latest 1.x) to `backend/package.json` and the lockfile; check type-check memory with zod 4 (no `TS2589`)
 - [ ] 1.2 Migration `McpApprovals` (tables `mcp_approvals`, `mcp_secret_claims`, SQLite and Postgres), entities, migration spec
 - [ ] 1.3 `McpConfig` parser: tokens (id:class:token, >= 32 chars, URL-safe), ports, caps, read-only, allowed hosts/origins; refuses to start HTTP without a valid token
-- [ ] 1.4 Red evidence directory `/root/projects/lv-s3-reports/mcp-server/` (one `red-<area>.txt` per area, saved BEFORE the implementation)
+- [ ] 1.4 Red evidence directory `<reports>/mcp-server/` (one `red-<area>.txt` per area, saved BEFORE the implementation)
 
 ## 2. Approval flow
 - [ ] 2.1 RED then `ApprovalService`: create (cap per token, purge expired), consume (atomic, constant-time, token and payload bound), audit events
@@ -41,7 +41,7 @@
 - [ ] 7.2 SECURITY.md: assets, actors, trust boundaries, STRIDE table with control and evidence per row, honest remaining risks, no "independent/audited/certified" claims
 - [ ] 7.3 README, CHANGELOG 0.4.0, versions 0.4.0 in root, backend and frontend `package.json`, OpenAPI snapshot for the claim route
 
-## 8. SECURITY ACCEPTANCE (gate: every item green, evidence under `/root/projects/lv-s3-reports/security/`)
+## 8. SECURITY ACCEPTANCE (gate: every item green, evidence under `<reports>/security/`)
 - [ ] 8.1 Item 1 threat model present and every row has evidence
 - [ ] 8.2 Item 2 authn/authz: constant time, identical 401, lockout, Host/Origin, no public route, NetworkPolicy proposal, rotation/revocation documented
 - [ ] 8.3 Item 3 least privilege: presign cap, caps per tool, read-only mode, token classes

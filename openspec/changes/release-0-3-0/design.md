@@ -29,7 +29,7 @@ external 1 Hz probe measures and records the actual window.
 *Alternative considered:* RollingUpdate with two pods on one SQLite file - rejected, unsafe.
 
 ### Evidence layout
-`/root/projects/lv-s3-reports/<change>/red-*.txt`, `green-*.txt`, `mutation-*.txt`, `interop-*.txt`, `screenshots/`.
+`<reports>/<change>/red-*.txt`, `green-*.txt`, `mutation-*.txt`, `interop-*.txt`, `screenshots/`.
 
 ### Stale statements in the Corenty repo
 The Corenty repo is read-only for this work. Lines that still say lv-s3 has no Range/ETag are listed in the final report for the owner.

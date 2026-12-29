@@ -3,7 +3,7 @@
 ## Why
 
 The owner asked to close every known gap of lv-s3 and to manage all roadmaps through OpenSpec. After the five feature changes, the release itself
-(version, documentation, interoperability evidence, rollout and rollback of 0.3.0 on `cdn.corenty.com`) and a conscious list of things that are NOT
+(version, documentation, interoperability evidence, rollout and rollback of 0.3.0 on `<public S3 host>`) and a conscious list of things that are NOT
 planned must be specified and tracked in the same way, so `docs/ROADMAP.md` can become a short pointer.
 
 ## What Changes

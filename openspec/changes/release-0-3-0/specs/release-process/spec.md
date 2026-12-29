@@ -13,7 +13,7 @@ A release candidate MUST pass backend lint, typecheck, unit and e2e tests, the f
 - **THEN** no image is deployed and the cluster is left unchanged
 
 ### Requirement: Backup before rollout
-Before the rollout the operator SHALL archive `/data` from the running pod to `/root/backups/lvs3-<UTC>.tgz`, verify its listing, and record the previous image digest as the rollback line.
+Before the rollout the operator SHALL archive `/data` from the running pod to `<backup dir>/lvs3-<UTC>.tgz`, verify its listing, and record the previous image digest as the rollback line.
 
 #### Scenario: Backup verified
 - **WHEN** deploy.sh runs
@@ -34,7 +34,7 @@ The new release MUST keep on-disk formats readable by the previous release (side
 - **THEN** it serves the existing objects with correct types, ETags and ranges
 
 ### Requirement: Post-deploy verification
-After rollout the operator SHALL run the 28-check script plus the new 0.3.0 checks against `https://cdn.corenty.com`, compare the public PDFs byte for byte with the local deliverables, and confirm bucket root 403 and anonymous PUT/DELETE 403.
+After rollout the operator SHALL run the 28-check script plus the new 0.3.0 checks against `<public S3 host>`, compare the public PDFs byte for byte with the local deliverables, and confirm bucket root 403 and anonymous PUT/DELETE 403.
 
 #### Scenario: Byte equality
 - **WHEN** a public PDF is downloaded

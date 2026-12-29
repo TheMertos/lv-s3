@@ -6,7 +6,7 @@ A load test can never harm the node or the live service it is measuring a copy o
 ## ADDED Requirements
 
 ### Requirement: Isolated target
-Every run SHALL target a throwaway container started from the production image, listening on 127.0.0.1 on a random port, with its own scratch data directory on a size-capped volume, and MUST NOT send a request to `cdn.corenty.com`, to the live `lvs3` service or to any cluster address.
+Every run SHALL target a throwaway container started from the production image, listening on 127.0.0.1 on a random port, with its own scratch data directory on a size-capped volume, and MUST NOT send a request to `<public S3 host>`, to the live `lvs3` service or to any cluster address.
 
 #### Scenario: Target check
 - **WHEN** the runner starts

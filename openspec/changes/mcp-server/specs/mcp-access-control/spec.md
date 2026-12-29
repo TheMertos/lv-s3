@@ -84,7 +84,7 @@ With `MCP_READ_ONLY=true` the server SHALL NOT register any tool that mutates st
 The public ingress SHALL NOT route `/mcp` and the MCP listener MUST NOT be exposed by an Ingress; it SHALL be reachable only through a ClusterIP Service on the tailnet or by port-forward.
 
 #### Scenario: Public host
-- **WHEN** `https://cdn.corenty.com/mcp` is requested from the internet
+- **WHEN** `<public S3 host>/mcp` is requested from the internet
 - **THEN** the answer is 404 or 403 and never an MCP response
 
 #### Scenario: Manifest check

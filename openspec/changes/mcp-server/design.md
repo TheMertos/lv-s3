@@ -5,7 +5,7 @@
 lv-s3 is one NestJS process with two Express applications: the S3 port (9000, public through the `cdn` Ingress) and the admin port (9001, ClusterIP only, JWT). State is
 SQLite on one RWO volume, so the deployment is single-replica with strategy `Recreate`. The admin controllers already authorise, validate and audit; the services below them
 (`BucketsService`, `StorageService`, `ServiceAccountsService`, `IamPolicyService`, `AuditService`) hold the real logic. Service-account secrets are returned only by
-`ServiceAccountsService.create`, are stored AES-GCM encrypted and cannot be read back later. The existing Ingress `cdn` routes `cdn.corenty.com/` to the S3 port only.
+`ServiceAccountsService.create`, are stored AES-GCM encrypted and cannot be read back later. The existing Ingress `cdn` routes `<public S3 host>/` to the S3 port only.
 
 The MCP server is a new actor class: an AI agent that can be wrong, can be manipulated through the data it reads, and holds a long-lived token. The design therefore
 assumes the agent is *not* trustworthy and makes the server, not the agent, the place where destructive power is limited.
