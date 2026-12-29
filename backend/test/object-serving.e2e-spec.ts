@@ -426,17 +426,20 @@ describe('Object serving (e2e)', () => {
       expect(r.body.toString()).toContain('<Code>InvalidRange</Code>');
     });
 
-    it('ignores malformed and multi-range requests (full 200)', async () => {
-      for (const v of [
-        'bytes=abc',
-        'items=0-5',
-        'bytes=5-2',
-        'bytes=0-1,4-5',
-      ]) {
+    it('ignores malformed range requests (full 200)', async () => {
+      for (const v of ['bytes=abc', 'items=0-5', 'bytes=5-2', 'bytes=0-1,x']) {
         const r = await raw('GET', url, { Range: v });
         expect(r.status).toBe(200);
         expect(r.body.length).toBe(PDF.length);
       }
+    });
+
+    it('a well-formed multi-range request is answered as multipart/byteranges since 0.3.0 (0.2.0 ignored it)', async () => {
+      const r = await raw('GET', url, { Range: 'bytes=0-1,4-5' });
+      expect(r.status).toBe(206);
+      expect(String(r.headers['content-type'])).toMatch(
+        /^multipart\/byteranges; boundary=/,
+      );
     });
 
     it('HEAD with Range reports 206 headers and no body', async () => {

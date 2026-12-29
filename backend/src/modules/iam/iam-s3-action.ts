@@ -54,13 +54,20 @@ export function mapS3RequestToIam(input: {
       // DeleteBucket → DeleteObject on arn:lv-s3:::bucket
       return { action: 's3:DeleteObject', bucket };
     }
-    if (method === 'GET' && isListType2(query)) {
+    if (
+      method === 'POST' &&
+      Object.prototype.hasOwnProperty.call(query, 'delete')
+    ) {
+      // DeleteObjects: the bucket-level gate needs s3:DeleteObject; every key is checked again in the handler.
+      return { action: 's3:DeleteObject', bucket };
+    }
+    if (method === 'GET' || method === 'HEAD') {
+      // ListObjects v1/v2, GetBucketLocation and every bucket sub-resource (?acl, ?policy, ...) read bucket
+      // information: all need s3:ListBucket. Returning null here would skip IAM for them entirely.
       return { action: 's3:ListBucket', bucket };
     }
-    if (method === 'HEAD') {
-      return { action: 's3:ListBucket', bucket };
-    }
-    return null;
+    // Any other bucket-level method has no S3 meaning here; never leave it unauthorised by omission.
+    return { action: 's3:PutObject', bucket };
   }
 
   if (method === 'GET' || method === 'HEAD') {
@@ -74,13 +81,4 @@ export function mapS3RequestToIam(input: {
   }
 
   return null;
-}
-
-/**
- * True when query indicates ListObjectsV2 (`list-type=2`).
- * @param query - Request query map
- */
-function isListType2(query: Record<string, unknown>): boolean {
-  const raw = query['list-type'];
-  return raw === '2' || raw === 2;
 }

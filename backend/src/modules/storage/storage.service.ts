@@ -11,13 +11,14 @@ import {
   deriveAtRestKeys,
   isSealedBlobPrefix,
   logicalSizeFromSealedPrefix,
-  openVerifiedPlaintextReadStream,
   sealPlaintextFileToSealedFile,
 } from '../../common/object-at-rest';
 import { md5HexOfFile } from '../../common/file-md5';
 import { KeyedMutex } from '../../common/keyed-mutex';
 import { streamToFile } from '../../common/stream-to-file';
 import type { UploadPipeline } from '../../common/upload-pipeline';
+import { openSealedRange, sealPlaintextFileV2 } from '../../common/sealed-v2';
+import { listFromKeys, type ListOptions, type ListResult } from './list-engine';
 import {
   normalizeContentEncoding,
   normalizeContentLanguage,
@@ -685,6 +686,70 @@ export class StorageService {
     return { size: st.size, mtime: st.mtime, etag };
   }
 
+  /**
+   * S3 port listing (v1 and v2): exact S3 semantics, see list-engine.ts. The directory walk only collects KEYS
+   * (cheap); size, mtime and ETag are read only for the entries that end up on the returned page, so a page of
+   * 1000 out of a million keys costs 1000 stat/etag reads, not a million.
+   */
+  async listForS3(bucket: string, opts: ListOptions): Promise<ListResult> {
+    const base = this.bucketPath(bucket);
+    const encryptAtRest =
+      (await this.readBucketMeta(bucket)).encryptAtRest === true;
+    const prefix = opts.prefix ?? '';
+    const keys: { key: string; full: string }[] = [];
+    const walk = async (dir: string, rel: string): Promise<void> => {
+      let entries: import('fs').Dirent[];
+      try {
+        entries = await fs.readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        if (e.name === BUCKET_META_FILENAME || e.name.startsWith('.lv-s3'))
+          continue;
+        const keyRel = rel ? `${rel}/${e.name}` : e.name;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          // prune directories that cannot contain the prefix
+          const dirKey = `${keyRel}/`;
+          if (
+            prefix &&
+            !dirKey.startsWith(prefix) &&
+            !prefix.startsWith(dirKey)
+          )
+            continue;
+          await walk(full, keyRel);
+        } else if (keyRel.startsWith(prefix)) {
+          keys.push({ key: keyRel, full });
+        }
+      }
+    };
+    await walk(base, '');
+    const byKey = new Map(keys.map((k) => [k.key, k.full]));
+    const skeleton = listFromKeys(
+      keys.map((k) => ({
+        key: k.key,
+        size: 0,
+        lastModified: new Date(0),
+        etag: '',
+      })),
+      opts,
+    );
+    const objects = await Promise.all(
+      skeleton.objects.map(async (o) => {
+        const full = byKey.get(o.key)!;
+        const { size, mtime, etag } = await this.storedObjectListEntry(
+          full,
+          encryptAtRest,
+          o.key,
+          bucket,
+        );
+        return { key: o.key, size, lastModified: mtime, etag };
+      }),
+    );
+    return { ...skeleton, objects };
+  }
+
   async listObjects(
     bucket: string,
     opts: {
@@ -949,12 +1014,23 @@ export class StorageService {
     const { encKey, macKey } = deriveAtRestKeys(master, bucket);
     const sealedTempPath = uniqueSiblingTempPath(full, 'sealed');
     try {
-      await sealPlaintextFileToSealedFile(
-        plainTempPath,
-        sealedTempPath,
-        encKey,
-        macKey,
-      );
+      // v1 is the default so that the previous release (rollback line) can still read new objects;
+      // v2 (per-chunk MACs, ranged reads touch only the covering chunks) is opt-in.
+      if (process.env.AT_REST_FORMAT_VERSION === '2') {
+        await sealPlaintextFileV2(
+          plainTempPath,
+          sealedTempPath,
+          encKey,
+          macKey,
+        );
+      } else {
+        await sealPlaintextFileToSealedFile(
+          plainTempPath,
+          sealedTempPath,
+          encKey,
+          macKey,
+        );
+      }
       await fs.rename(sealedTempPath, full);
     } finally {
       await Promise.all([
@@ -987,16 +1063,8 @@ export class StorageService {
       }
       const master = this.config.getOrThrow<string>('MASTER_ENCRYPTION_KEY');
       const { encKey, macKey } = deriveAtRestKeys(master, bucket);
-      const opened = await openVerifiedPlaintextReadStream(
-        full,
-        encKey,
-        macKey,
-      );
-      if (!range) return opened;
-      return {
-        ...opened,
-        stream: sliceStream(opened.stream, range.start, range.end),
-      };
+      // Dispatches on the file's version byte: v1 = whole-file MAC then slice, v2 = only the covering chunks.
+      return openSealedRange(full, encKey, macKey, range);
     }
     return {
       stream: range
@@ -1111,31 +1179,4 @@ export class StorageService {
     }
     await fs.mkdir(full, { recursive: true });
   }
-}
-
-/**
- * Yields bytes start..end (inclusive) of a plaintext stream; stops reading once the range is served.
- * Used for ranges on sealed objects, whose MAC is verified before the first byte is produced.
- */
-function sliceStream(source: Readable, start: number, end: number): Readable {
-  async function* gen(): AsyncGenerator<Buffer> {
-    let pos = 0;
-    try {
-      for await (const chunk of source) {
-        const b = Buffer.isBuffer(chunk)
-          ? chunk
-          : Buffer.from(chunk as Uint8Array);
-        const chunkStart = pos;
-        pos += b.length;
-        if (pos <= start) continue;
-        const from = Math.max(start, chunkStart) - chunkStart;
-        const to = Math.min(end + 1, pos) - chunkStart;
-        if (to > from) yield b.subarray(from, to);
-        if (pos > end) break;
-      }
-    } finally {
-      source.destroy();
-    }
-  }
-  return Readable.from(gen());
 }

@@ -39,6 +39,9 @@ export function validateEnv(): void {
       .optional(),
     TRUST_PROXY: z.string().optional(),
     ADMIN_SWAGGER: z.string().optional(),
+    // Sealed object format written for NEW objects of encrypt-at-rest buckets: 1 (default, readable by 0.2.0)
+    // or 2 (per-chunk MACs, O(range) reads; NOT readable by 0.2.0).
+    AT_REST_FORMAT_VERSION: z.enum(['1', '2']).optional(),
   });
 
   const parsed = baseSchema.safeParse(process.env);

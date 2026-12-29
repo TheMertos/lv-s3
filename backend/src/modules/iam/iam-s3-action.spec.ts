@@ -126,4 +126,67 @@ describe('mapS3RequestToIam', () => {
       }),
     ).toEqual({ action: 's3:DeleteObject', bucket: 'photos', key: 'big.bin' });
   });
+
+  describe('bucket-level requests are never unauthorised by omission (0.3.0 serves them)', () => {
+    it('maps a ListObjects v1 request (GET /bucket without list-type) to ListBucket', () => {
+      expect(
+        mapS3RequestToIam({ method: 'GET', bucket: 'b', query: {} }),
+      ).toEqual({ action: 's3:ListBucket', bucket: 'b' });
+      expect(
+        mapS3RequestToIam({
+          method: 'GET',
+          bucket: 'b',
+          query: { marker: 'x', prefix: 'p/' },
+        }),
+      ).toEqual({ action: 's3:ListBucket', bucket: 'b' });
+    });
+
+    it('maps GetBucketLocation (?location) to ListBucket', () => {
+      expect(
+        mapS3RequestToIam({
+          method: 'GET',
+          bucket: 'b',
+          query: { location: '' },
+        }),
+      ).toEqual({ action: 's3:ListBucket', bucket: 'b' });
+    });
+
+    it('maps DeleteObjects (POST ?delete) to DeleteObject on the bucket (the per-key check happens in the handler)', () => {
+      expect(
+        mapS3RequestToIam({
+          method: 'POST',
+          bucket: 'b',
+          query: { delete: '' },
+        }),
+      ).toEqual({ action: 's3:DeleteObject', bucket: 'b' });
+    });
+
+    it('maps a bucket sub-resource such as ?acl or ?policy to ListBucket so a restricted account cannot probe other buckets', () => {
+      for (const sub of [
+        'acl',
+        'policy',
+        'versioning',
+        'tagging',
+        'cors',
+        'lifecycle',
+      ]) {
+        expect(
+          mapS3RequestToIam({
+            method: 'GET',
+            bucket: 'b',
+            query: { [sub]: '' },
+          }),
+        ).toEqual({ action: 's3:ListBucket', bucket: 'b' });
+      }
+    });
+
+    it('maps any other unknown bucket-level method to a deny-by-default action instead of null', () => {
+      const mapped = mapS3RequestToIam({
+        method: 'PATCH',
+        bucket: 'b',
+        query: {},
+      });
+      expect(mapped).not.toBeNull();
+    });
+  });
 });

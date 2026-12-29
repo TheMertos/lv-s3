@@ -16,6 +16,8 @@ export type Res = {
   status: number;
   headers: http.IncomingHttpHeaders;
   body: Buffer;
+  /** true when the server closed the connection before the declared body was complete (aborted response). */
+  aborted?: boolean;
 };
 
 export type Harness = {
@@ -141,9 +143,31 @@ export async function startHarness(
               body: Buffer.concat(chunks),
             }),
           );
+          // the server destroyed the socket mid-body (e.g. an integrity failure while streaming)
+          res.on('aborted', () =>
+            resolve({
+              status: res.statusCode ?? 0,
+              headers: res.headers,
+              body: Buffer.concat(chunks),
+              aborted: true,
+            }),
+          );
         },
       );
-      r.on('error', reject);
+      // The server destroys the socket (no response at all) when a sealed object fails its integrity check
+      // before the first byte: report that as an aborted response instead of rejecting.
+      r.on('error', (e: NodeJS.ErrnoException) => {
+        if (e.code === 'ECONNRESET' || /socket hang up/i.test(e.message)) {
+          resolve({
+            status: 0,
+            headers: {},
+            body: Buffer.alloc(0),
+            aborted: true,
+          });
+        } else {
+          reject(e);
+        }
+      });
       if (body?.length) r.write(body);
       r.end();
     });

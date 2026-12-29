@@ -88,7 +88,8 @@ export function isSealedBlobPrefix(buf: Buffer): boolean {
   return (
     buf.length >= 5 &&
     buf.subarray(0, 4).equals(AT_REST_MAGIC) &&
-    buf[4] === AT_REST_VERSION
+    // v1 (whole-file MAC) and v2 (per-chunk MACs) both keep the plaintext length at bytes 5..13
+    (buf[4] === AT_REST_VERSION || buf[4] === 2)
   );
 }
 

@@ -1,3 +1,5 @@
+import * as crypto from 'crypto';
+import { Readable } from 'stream';
 import {
   All,
   BadRequestException,
@@ -33,7 +35,6 @@ import {
 import {
   evaluatePreconditions,
   ifRangeAllowsRange,
-  parseRange,
 } from '../../common/http-object';
 import {
   PreconditionError,
@@ -47,6 +48,17 @@ import {
   toIntegrityError,
 } from '../../common/upload-pipeline';
 import { CHECKSUM_HEADERS } from '../../common/checksums';
+import {
+  DeleteXmlError,
+  parseDeleteRequest,
+  MAX_DELETE_BODY_BYTES,
+} from '../../common/delete-xml';
+import { MAX_LIST_KEYS } from '../storage/list-engine';
+import {
+  buildMultipartByteranges,
+  multipartByterangesLength,
+  parseRanges,
+} from '../../common/multi-range';
 import {
   CopySourceError,
   evaluateCopyPreconditions,
@@ -144,9 +156,10 @@ export class S3Controller {
             .type('application/xml')
             .send(err('NoSuchBucket', 'No such bucket'));
         }
+        res.setHeader('x-amz-bucket-region', s3Region());
         return res.status(200).end();
       }
-      if (method === 'PUT') {
+      if (method === 'PUT' && !hasSubResource(req.query)) {
         await this.storage.createBucket(bucket);
         return res.status(200).end();
       }
@@ -173,37 +186,39 @@ export class S3Controller {
         await this.storage.deleteBucket(bucket);
         return res.status(204).end();
       }
-      if (method === 'GET' && req.query['list-type'] === '2') {
-        const prefix = String(req.query.prefix ?? '');
-        const delimiter = String(req.query.delimiter ?? '');
-        const maxKeys = Math.min(Number(req.query['max-keys']) || 1000, 1000);
-        const continuationToken = String(
-          req.query['continuation-token'] ?? req.query['start-after'] ?? '',
-        );
-        const { objects, commonPrefixes, isTruncated, nextContinuationToken } =
-          await this.storage.listObjects(bucket, {
-            prefix,
-            delimiter,
-            maxKeys,
-            startAfter: continuationToken || undefined,
-          });
-        const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
-  <Name>${escapeXml(bucket)}</Name>
-  <Prefix>${escapeXml(prefix)}</Prefix>
-  <KeyCount>${objects.length + commonPrefixes.length}</KeyCount>
-  <MaxKeys>${maxKeys}</MaxKeys>
-  <IsTruncated>${isTruncated}</IsTruncated>
-  ${nextContinuationToken ? `<NextContinuationToken>${escapeXml(nextContinuationToken)}</NextContinuationToken>` : ''}
-  ${commonPrefixes.map((p) => `<CommonPrefixes><Prefix>${escapeXml(p)}</Prefix></CommonPrefixes>`).join('')}
-  ${objects.map((o) => `<Contents><Key>${escapeXml(o.key)}</Key><LastModified>${toAmzTime(o.lastModified)}</LastModified><Size>${o.size}</Size><ETag>&quot;${o.etag}&quot;</ETag><StorageClass>STANDARD</StorageClass></Contents>`).join('')}
-</ListBucketResult>`;
-        return res.type('application/xml').send(xml);
-      }
+      const handled = await this.handleBucketLevel(req, res, bucket, method);
+      if (handled) return handled;
       return res
         .status(404)
         .type('application/xml')
         .send(err('NoSuchBucket', 'No such bucket'));
+    }
+
+    if (
+      (method === 'GET' ||
+        method === 'HEAD' ||
+        method === 'PUT' ||
+        method === 'DELETE') &&
+      [
+        'acl',
+        'tagging',
+        'retention',
+        'legal-hold',
+        'torrent',
+        'attributes',
+        'select',
+        'restore',
+      ].some((n) => Object.prototype.hasOwnProperty.call(req.query, n))
+    ) {
+      return res
+        .status(501)
+        .type('application/xml')
+        .send(
+          err(
+            'NotImplemented',
+            'This object sub-resource is not supported by lv-s3',
+          ),
+        );
     }
 
     const isPartCopy =
@@ -446,12 +461,13 @@ export class S3Controller {
     }
 
     let range: { start: number; end: number } | undefined;
+    let multi: { start: number; end: number }[] | undefined;
     const rangeHeader = header('range');
     if (
       rangeHeader &&
       ifRangeAllowsRange(header('if-range'), info.etag, mtimeSeconds)
     ) {
-      const parsed = parseRange(rangeHeader, info.size);
+      const parsed = parseRanges(rangeHeader, info.size);
       if (parsed.kind === 'unsatisfiable') {
         res.removeHeader('Content-Type');
         res.removeHeader('Content-Disposition');
@@ -461,7 +477,45 @@ export class S3Controller {
           .type('application/xml')
           .send(err('InvalidRange', 'The requested range is not satisfiable'));
       }
-      if (parsed.kind === 'range') range = parsed.range;
+      if (parsed.kind === 'ranges') {
+        if (parsed.ranges.length === 1) range = parsed.ranges[0];
+        else multi = parsed.ranges;
+      }
+    }
+
+    if (multi) {
+      const boundary = `lvs3_${crypto.randomBytes(12).toString('hex')}`;
+      const partType = String(res.getHeader('Content-Type') ?? OCTET_STREAM);
+      const layout = {
+        boundary,
+        contentType: partType,
+        total: info.size,
+        ranges: multi,
+      };
+      res.setHeader(
+        'Content-Type',
+        `multipart/byteranges; boundary=${boundary}`,
+      );
+      res.setHeader(
+        'Content-Length',
+        String(multipartByterangesLength(layout)),
+      );
+      res.status(206);
+      if (method === 'HEAD') return res.end();
+      try {
+        const body = Readable.from(
+          buildMultipartByteranges({
+            ...layout,
+            open: (r) => this.rangeChunks(bucket, key, r),
+          }),
+        );
+        res.on('close', () => body.destroy());
+        body.on('error', () => res.destroy());
+        body.pipe(res);
+      } catch {
+        res.destroy();
+      }
+      return undefined;
     }
 
     const length = range ? range.end - range.start + 1 : info.size;
@@ -515,6 +569,325 @@ export class S3Controller {
    * Handles S3-native multipart upload sub-operations when query params indicate multipart.
    * @returns Response if handled; undefined to fall through to normal object ops.
    */
+  /**
+   * Bucket-level requests other than create/delete/head: listing (v1, v2), GetBucketLocation, the sub-resources
+   * SDKs probe, and DeleteObjects. Returns undefined when the request is not one of them.
+   */
+  private async handleBucketLevel(
+    req: Request,
+    res: Response,
+    bucket: string,
+    method: string,
+  ): Promise<Response | undefined> {
+    const q = req.query as Record<string, unknown>;
+    const has = (name: string) => Object.prototype.hasOwnProperty.call(q, name);
+    const str = (name: string): string | undefined => {
+      const v = q[name];
+      return typeof v === 'string' ? v : undefined;
+    };
+    const noBucket = () =>
+      res
+        .status(404)
+        .type('application/xml')
+        .send(err('NoSuchBucket', 'The specified bucket does not exist'));
+
+    if (method === 'POST' && has('delete')) {
+      if (!(await this.storage.bucketExistsOnDisk(bucket))) return noBucket();
+      return this.deleteObjects(req, res, bucket);
+    }
+
+    if (method === 'GET' || method === 'HEAD') {
+      if (has('location')) {
+        if (!(await this.storage.bucketExistsOnDisk(bucket))) return noBucket();
+        const region = s3Region();
+        return res
+          .type('application/xml')
+          .send(
+            `<?xml version="1.0" encoding="UTF-8"?>\n<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${region === 'us-east-1' ? '' : escapeXml(region)}</LocationConstraint>`,
+          );
+      }
+      if (has('versioning')) {
+        if (!(await this.storage.bucketExistsOnDisk(bucket))) return noBucket();
+        return res
+          .type('application/xml')
+          .send(
+            '<?xml version="1.0" encoding="UTF-8"?>\n<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"/>',
+          );
+      }
+      if (hasSubResource(q)) {
+        return res
+          .status(501)
+          .type('application/xml')
+          .send(
+            err(
+              'NotImplemented',
+              'This bucket sub-resource is not supported by lv-s3',
+            ),
+          );
+      }
+      if (method !== 'GET') return undefined;
+      return this.listObjects(req, res, bucket, str);
+    }
+
+    if (method === 'PUT' && hasSubResource(q)) {
+      return res
+        .status(501)
+        .type('application/xml')
+        .send(
+          err(
+            'NotImplemented',
+            'This bucket sub-resource is not supported by lv-s3',
+          ),
+        );
+    }
+    return undefined;
+  }
+
+  /** ListObjects v1 (marker) and v2 (continuation-token, start-after, fetch-owner) with S3 semantics. */
+  private async listObjects(
+    req: Request,
+    res: Response,
+    bucket: string,
+    str: (name: string) => string | undefined,
+  ): Promise<Response> {
+    if (!(await this.storage.bucketExistsOnDisk(bucket))) {
+      return res
+        .status(404)
+        .type('application/xml')
+        .send(err('NoSuchBucket', 'The specified bucket does not exist'));
+    }
+    const v2 = str('list-type') === '2';
+    if (str('list-type') !== undefined && !v2) {
+      return res
+        .status(400)
+        .type('application/xml')
+        .send(err('InvalidArgument', 'Invalid list-type'));
+    }
+    const prefix = str('prefix') ?? '';
+    const delimiter = str('delimiter') ?? '';
+    const encodingType = str('encoding-type');
+    if (encodingType !== undefined && encodingType !== 'url') {
+      return res
+        .status(400)
+        .type('application/xml')
+        .send(
+          err(
+            'InvalidArgument',
+            'Invalid Encoding Method specified in Request',
+          ),
+        );
+    }
+    const maxRaw = str('max-keys');
+    let maxKeys = MAX_LIST_KEYS;
+    if (maxRaw !== undefined) {
+      if (!/^\d+$/.test(maxRaw)) {
+        return res
+          .status(400)
+          .type('application/xml')
+          .send(
+            err(
+              'InvalidArgument',
+              'Provided max-keys not an integer or within integer range',
+            ),
+          );
+      }
+      maxKeys = Math.min(Number(maxRaw), MAX_LIST_KEYS);
+    }
+    const enc = (v: string) =>
+      encodingType === 'url' ? s3UrlEncode(v) : escapeXml(v);
+
+    let after: string | undefined;
+    const token = str('continuation-token');
+    const startAfter = str('start-after');
+    const marker = str('marker');
+    if (v2 && token !== undefined) {
+      const decoded = decodeContinuationToken(token);
+      if (decoded === undefined) {
+        return res
+          .status(400)
+          .type('application/xml')
+          .send(
+            err(
+              'InvalidArgument',
+              'The continuation token provided is incorrect',
+            ),
+          );
+      }
+      after = decoded;
+    } else if (v2) {
+      after = startAfter || undefined;
+    } else {
+      after = marker || undefined;
+    }
+
+    const page = await this.storage.listForS3(bucket, {
+      prefix,
+      delimiter,
+      maxKeys,
+      after,
+    });
+    const contents = page.objects
+      .map(
+        (o) =>
+          `<Contents><Key>${enc(o.key)}</Key><LastModified>${toAmzTime(o.lastModified)}</LastModified><ETag>&quot;${o.etag}&quot;</ETag><Size>${o.size}</Size><StorageClass>STANDARD</StorageClass></Contents>`,
+      )
+      .join('');
+    const prefixes = page.commonPrefixes
+      .map((p) => `<CommonPrefixes><Prefix>${enc(p)}</Prefix></CommonPrefixes>`)
+      .join('');
+    const head = `<Name>${escapeXml(bucket)}</Name><Prefix>${enc(prefix)}</Prefix>`;
+    const common = `${delimiter ? `<Delimiter>${enc(delimiter)}</Delimiter>` : ''}<MaxKeys>${maxKeys}</MaxKeys>${encodingType ? '<EncodingType>url</EncodingType>' : ''}<IsTruncated>${page.isTruncated}</IsTruncated>`;
+    let body: string;
+    if (v2) {
+      body =
+        head +
+        `<KeyCount>${page.objects.length + page.commonPrefixes.length}</KeyCount>` +
+        (token
+          ? `<ContinuationToken>${escapeXml(token)}</ContinuationToken>`
+          : '') +
+        (startAfter ? `<StartAfter>${enc(startAfter)}</StartAfter>` : '') +
+        common +
+        (page.isTruncated && page.nextMarker !== undefined
+          ? `<NextContinuationToken>${escapeXml(encodeContinuationToken(page.nextMarker))}</NextContinuationToken>`
+          : '') +
+        contents +
+        prefixes;
+    } else {
+      body =
+        head +
+        `<Marker>${enc(marker ?? '')}</Marker>` +
+        common +
+        // S3 returns NextMarker only when a delimiter was given; otherwise the client uses the last key
+        (page.isTruncated && delimiter && page.nextMarker !== undefined
+          ? `<NextMarker>${enc(page.nextMarker)}</NextMarker>`
+          : '') +
+        contents +
+        prefixes;
+    }
+    return res
+      .type('application/xml')
+      .send(
+        `<?xml version="1.0" encoding="UTF-8"?>\n<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${body}</ListBucketResult>`,
+      );
+  }
+
+  /** The bytes of one range of an object, as an async iterable of buffers. */
+  private async *rangeChunks(
+    bucket: string,
+    key: string,
+    r: { start: number; end: number },
+  ): AsyncGenerator<Buffer> {
+    const { stream } = await this.storage.getObjectStream(bucket, key, r);
+    try {
+      for await (const chunk of stream) yield chunk as Buffer;
+    } finally {
+      stream.destroy();
+    }
+  }
+
+  /**
+   * DeleteObjects. The bucket-level IAM gate ran in the middleware; every key is authorised again here
+   * (a policy may allow s3:DeleteObject on one prefix only) and a refused key is a per-key error, not a failure
+   * of the whole request.
+   */
+  private async deleteObjects(
+    req: Request,
+    res: Response,
+    bucket: string,
+  ): Promise<Response> {
+    let raw: Buffer;
+    try {
+      raw = await readRequestBodyLimited(req, MAX_DELETE_BODY_BYTES);
+    } catch {
+      // The rest of the oversize body is still on the wire: answer, then close, instead of leaving a
+      // half-read request on a keep-alive connection (the next request on it would hang).
+      res.setHeader('Connection', 'close');
+      return res
+        .status(400)
+        .type('application/xml')
+        .send(err('MalformedXML', 'The request body is too large'));
+    }
+    const md5 = req.headers['content-md5'];
+    if (typeof md5 === 'string') {
+      const ok =
+        crypto.createHash('md5').update(raw).digest('base64') === md5.trim();
+      if (!ok) {
+        return res
+          .status(400)
+          .type('application/xml')
+          .send(
+            err(
+              'BadDigest',
+              'The Content-MD5 you specified did not match what we received.',
+            ),
+          );
+      }
+    }
+    let parsed: ReturnType<typeof parseDeleteRequest>;
+    try {
+      parsed = parseDeleteRequest(raw.toString('utf8'));
+    } catch (e) {
+      if (e instanceof DeleteXmlError) {
+        return res
+          .status(400)
+          .type('application/xml')
+          .send(err('MalformedXML', e.message));
+      }
+      throw e;
+    }
+    const meta = (req as S3AuthedRequest).s3AccessMeta;
+    const deleted: string[] = [];
+    const errors: { key: string; code: string; message: string }[] = [];
+    for (const key of parsed.keys) {
+      if (meta && !meta.isAdmin && meta.serviceAccountId != null) {
+        const allowed = await this.iam.authorize({
+          serviceAccountId: meta.serviceAccountId,
+          allowedBuckets: meta.allowedBuckets,
+          action: 's3:DeleteObject',
+          bucket,
+          key,
+        });
+        if (!allowed) {
+          errors.push({ key, code: 'AccessDenied', message: 'Access Denied' });
+          continue;
+        }
+      }
+      try {
+        await this.storage.deleteObject(bucket, key);
+        deleted.push(key);
+      } catch (e) {
+        if (isKeyGuardError(e)) {
+          errors.push({
+            key,
+            code: 'InvalidArgument',
+            message: 'The specified key is not allowed',
+          });
+        } else {
+          errors.push({
+            key,
+            code: 'InternalError',
+            message: 'We encountered an internal error. Please try again.',
+          });
+        }
+      }
+    }
+    const xml =
+      '<?xml version="1.0" encoding="UTF-8"?>\n<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">' +
+      (parsed.quiet
+        ? ''
+        : deleted
+            .map((k) => `<Deleted><Key>${escapeXml(k)}</Key></Deleted>`)
+            .join('')) +
+      errors
+        .map(
+          (x) =>
+            `<Error><Key>${escapeXml(x.key)}</Key><Code>${x.code}</Code><Message>${escapeXml(x.message)}</Message></Error>`,
+        )
+        .join('') +
+      '</DeleteResult>';
+    return res.type('application/xml').send(xml);
+  }
+
   /** Reads and validates the x-amz-copy-source family of headers; answers the client error itself. */
   private async resolveCopySource(
     req: Request,
@@ -1075,6 +1448,68 @@ function checksumXml(
   if (!c) return '';
   const tag = `Checksum${c.algorithm.toUpperCase()}`;
   return `<${tag}>${escapeXml(c.value)}</${tag}>`;
+}
+
+/** Region reported to clients (HeadBucket, GetBucketLocation). */
+function s3Region(): string {
+  return process.env.S3_REGION || 'us-east-1';
+}
+
+/** True when the query selects a bucket sub-resource that lv-s3 does not implement. */
+function hasSubResource(q: Record<string, unknown>): boolean {
+  for (const name of [
+    'acl',
+    'policy',
+    'policyStatus',
+    'tagging',
+    'cors',
+    'lifecycle',
+    'encryption',
+    'website',
+    'replication',
+    'object-lock',
+    'logging',
+    'notification',
+    'accelerate',
+    'requestPayment',
+    'analytics',
+    'inventory',
+    'metrics',
+    'intelligent-tiering',
+    'ownershipControls',
+    'publicAccessBlock',
+    'uploads',
+    'versions',
+    'versioning',
+  ]) {
+    if (Object.prototype.hasOwnProperty.call(q, name)) return true;
+  }
+  return false;
+}
+
+/** Continuation tokens are opaque to clients: base64url of the last returned key or prefix. */
+function encodeContinuationToken(marker: string): string {
+  return Buffer.from(marker, 'utf8').toString('base64url');
+}
+function decodeContinuationToken(token: string): string | undefined {
+  if (!/^[A-Za-z0-9_-]*$/.test(token)) return undefined;
+  const buf = Buffer.from(token, 'base64url');
+  const text = buf.toString('utf8');
+  // must round trip, and must not contain control characters
+  if (Buffer.from(text, 'utf8').toString('base64url') !== token)
+    return undefined;
+  if (/[\u0000-\u001f]/.test(text)) return undefined;
+  return text;
+}
+
+/** S3 `encoding-type=url`: percent-encode everything except unreserved characters and `/`. */
+function s3UrlEncode(v: string): string {
+  return encodeURIComponent(v)
+    .replace(/%2F/g, '/')
+    .replace(
+      /[!'()*]/g,
+      (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
+    );
 }
 
 function toAmzTime(d: Date): string {
