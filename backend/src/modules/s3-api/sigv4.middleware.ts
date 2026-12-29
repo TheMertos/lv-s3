@@ -359,6 +359,13 @@ export class SigV4Middleware implements NestMiddleware {
     }
     (req as S3AuthedRequest).s3AccessKey = accessKey;
     (req as S3AuthedRequest).s3AccessMeta = meta;
+    // The chunk signatures of a streaming upload chain from this request signature.
+    (req as S3AuthedRequest).s3Signing = {
+      kSigning,
+      amzDate,
+      scope,
+      seedSignature: signatureMatch[1].toLowerCase(),
+    };
     if (bucket && !isBucketAllowedForMeta(bucket, meta)) {
       return xmlError(res, 403, 'AccessDenied', 'Bucket access not allowed');
     }

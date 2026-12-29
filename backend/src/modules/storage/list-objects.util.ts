@@ -17,6 +17,8 @@ export type ListObjectsWalkResult = {
 
 export type ObjectListEntryReader = (
   fullPath: string,
+  /** Object key (S3 form) of the file being read. */
+  key: string,
 ) => Promise<{ size: number; mtime: Date; etag: string }>;
 
 /**
@@ -120,7 +122,7 @@ export async function walkBucketObjects(
           continue;
         }
       }
-      const { size, mtime, etag } = await readEntry(full);
+      const { size, mtime, etag } = await readEntry(full, keyS3);
       candidates.push({ key: keyS3, size, lastModified: mtime, etag });
     }
   };

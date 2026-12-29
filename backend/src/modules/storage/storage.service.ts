@@ -15,7 +15,9 @@ import {
   sealPlaintextFileToSealedFile,
 } from '../../common/object-at-rest';
 import { md5HexOfFile } from '../../common/file-md5';
+import { KeyedMutex } from '../../common/keyed-mutex';
 import { streamToFile } from '../../common/stream-to-file';
+import type { UploadPipeline } from '../../common/upload-pipeline';
 import { STREAM_UPLOAD_VALIDATION } from '../../common/upload-validation';
 import { MalwareGate } from '../malware/malware-gate.service';
 import { walkBucketObjects } from './list-objects.util';
@@ -43,14 +45,46 @@ export type ObjectMeta = {
   contentType?: string;
   contentDisposition?: string;
   cacheControl?: string;
+  /**
+   * ETag to report instead of the MD5 of the file (multipart objects: `md5-N`). Only trusted while the
+   * file still has the recorded size and mtime (see `etagFor`), so a replaced file can never inherit it.
+   */
+  etag?: string;
+  /** Size and mtime (ms) of the file the stored `etag` belongs to. */
+  etagFor?: { size: number; mtimeMs: number };
+  /** Verified `x-amz-checksum-*` of the whole object (base64 value as sent). */
+  checksum?: {
+    algorithm: 'crc32' | 'crc32c' | 'sha1' | 'sha256';
+    value: string;
+  };
 };
+
+/** Conditions of a write (S3 conditional writes). */
+export type WritePreconditions = {
+  /** `If-None-Match: *` - create only when the key does not exist. */
+  ifNoneMatchAny?: boolean;
+  /** `If-Match: "<etag>"` - replace only when the current ETag equals this (quotes optional). */
+  ifMatch?: string;
+};
+
+/** Failure of a write precondition; mapped to 412 / 404 by the controller. */
+export class PreconditionError extends Error {
+  constructor(
+    readonly kind: 'failed' | 'no-such-key',
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 export type ObjectInfo = {
   /** Logical (plaintext) size in bytes. */
   size: number;
   mtime: Date;
-  /** MD5 hex of the stored file (S3 single-PUT ETag), unquoted. */
+  /** ETag, unquoted: MD5 hex of the stored file, or `md5-N` for a completed multipart upload. */
   etag: string;
+  /** Verified whole-object checksum, when the client supplied one. */
+  checksum?: ObjectMeta['checksum'];
 };
 
 type BucketMeta = {
@@ -69,6 +103,9 @@ export class StorageService {
   private readonly logger = new Logger(StorageService.name);
   private static readonly BUCKET_NAME_RE =
     /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$|^[a-z0-9]$/i;
+
+  /** Makes "check precondition, then rename" atomic against other writers of the same key (single process). */
+  private readonly keyLock = new KeyedMutex();
 
   /** ETag cache keyed by path, size and mtime: a changed file can never hit a stale entry. */
   private readonly etagCache = new Map<string, string>();
@@ -139,6 +176,26 @@ export class StorageService {
     if (meta?.contentDisposition)
       out.contentDisposition = meta.contentDisposition;
     if (meta?.cacheControl) out.cacheControl = meta.cacheControl;
+    if (
+      meta?.etag &&
+      /^[0-9a-f]{32}(-\d{1,5})?$/.test(meta.etag) &&
+      meta.etagFor &&
+      Number.isSafeInteger(meta.etagFor.size) &&
+      Number.isFinite(meta.etagFor.mtimeMs)
+    ) {
+      out.etag = meta.etag;
+      out.etagFor = { size: meta.etagFor.size, mtimeMs: meta.etagFor.mtimeMs };
+    }
+    const c = meta?.checksum;
+    if (
+      c &&
+      ['crc32', 'crc32c', 'sha1', 'sha256'].includes(c.algorithm) &&
+      typeof c.value === 'string' &&
+      /^[A-Za-z0-9+/]+={0,2}$/.test(c.value) &&
+      c.value.length <= 64
+    ) {
+      out.checksum = { algorithm: c.algorithm, value: c.value };
+    }
     return out;
   }
 
@@ -186,6 +243,12 @@ export class StorageService {
       if (typeof j.contentDisposition === 'string')
         out.contentDisposition = j.contentDisposition;
       if (typeof j.cacheControl === 'string') out.cacheControl = j.cacheControl;
+      const extra = StorageService.cleanMeta(j as ObjectMeta);
+      if (extra.etag) {
+        out.etag = extra.etag;
+        out.etagFor = extra.etagFor;
+      }
+      if (extra.checksum) out.checksum = extra.checksum;
       return out;
     } catch {
       /* fall through to the legacy sidecar */
@@ -215,6 +278,22 @@ export class StorageService {
     const clean = StorageService.cleanMeta(meta);
     if (!p || Object.keys(clean).length === 0) return;
     await this.writeJsonAtomic(p, clean);
+  }
+
+  /** Reads the metadata remembered for a multipart upload WITHOUT removing it (a failed complete keeps the upload open). */
+  async peekPendingUploadMeta(
+    bucket: string,
+    uploadId: string,
+  ): Promise<ObjectMeta> {
+    const p = this.pendingMetaPath(bucket, uploadId);
+    if (!p) return {};
+    try {
+      return StorageService.cleanMeta(
+        JSON.parse(await fs.readFile(p, 'utf8')) as ObjectMeta,
+      );
+    } catch {
+      return {};
+    }
   }
 
   /** Returns and removes the metadata remembered for a multipart upload. */
@@ -251,8 +330,34 @@ export class StorageService {
     const st = await fs.stat(full);
     if (!st.isFile()) throw new Error('Not a file');
     const head = await this.headObject(bucket, key);
-    const etag = await this.cachedMd5(full, st);
-    return { size: head.size, mtime: head.mtime, etag };
+    const meta = await this.readObjectMeta(bucket, key);
+    const etag = (await this.etagFor(full, st, meta)) as string;
+    return {
+      size: head.size,
+      mtime: head.mtime,
+      etag,
+      checksum: meta.checksum,
+    };
+  }
+
+  /**
+   * ETag of a stored file: the multipart `md5-N` recorded at completion while the file is still the one
+   * it was recorded for (same size and mtime), else the MD5 of the file.
+   */
+  private async etagFor(
+    full: string,
+    st: { size: number; mtimeMs: number },
+    meta: ObjectMeta,
+  ): Promise<string> {
+    if (
+      meta.etag &&
+      meta.etagFor &&
+      meta.etagFor.size === st.size &&
+      Math.abs(meta.etagFor.mtimeMs - st.mtimeMs) < 1
+    ) {
+      return meta.etag;
+    }
+    return this.cachedMd5(full, st);
   }
 
   /**
@@ -475,9 +580,17 @@ export class StorageService {
   private async storedObjectListEntry(
     fullPath: string,
     encryptAtRest: boolean,
+    key?: string,
+    bucket?: string,
   ): Promise<{ size: number; mtime: Date; etag: string }> {
-    const etag = await md5HexOfFile(fullPath);
     const st = await fs.stat(fullPath);
+    let etag: string;
+    if (bucket !== undefined && key !== undefined) {
+      const meta = await this.readObjectMeta(bucket, key);
+      etag = await this.etagFor(fullPath, st, meta);
+    } else {
+      etag = await md5HexOfFile(fullPath);
+    }
     if (!encryptAtRest) return { size: st.size, mtime: st.mtime, etag };
     if (st.size < 13) return { size: st.size, mtime: st.mtime, etag };
     const fh = await fs.open(fullPath, 'r');
@@ -517,7 +630,8 @@ export class StorageService {
     return walkBucketObjects(
       base,
       { ...opts, bucketMetaFilename: BUCKET_META_FILENAME },
-      (fullPath) => this.storedObjectListEntry(fullPath, encryptAtRest),
+      (fullPath, key) =>
+        this.storedObjectListEntry(fullPath, encryptAtRest, key, bucket),
     );
   }
 
@@ -561,25 +675,109 @@ export class StorageService {
     source: NodeJS.ReadableStream,
     maxBytes: number,
     meta?: ObjectMeta,
-  ): Promise<{ size: number; etag: string }> {
+    options?: {
+      /** Decoding + digest pipeline; when given, `source` is already wired into it. */
+      pipeline?: UploadPipeline;
+      preconditions?: WritePreconditions;
+    },
+  ): Promise<{
+    size: number;
+    etag: string;
+    checksum?: ObjectMeta['checksum'];
+  }> {
     const full = this.resolveSafe(bucket, key);
     await fs.mkdir(path.dirname(full), { recursive: true });
     const plainTempPath = uniqueSiblingTempPath(full, 'plain');
     try {
       const { bytesWritten } = await streamToFile(
-        source,
+        options?.pipeline ? options.pipeline.stream : source,
         plainTempPath,
         maxBytes,
         STREAM_UPLOAD_VALIDATION,
       );
-      await this.publishPlaintextTemp(bucket, key, plainTempPath);
-      await this.writeObjectMeta(bucket, key, meta);
+      // Everything is on disk but nothing is published: refuse corrupted uploads here.
+      const verified = options?.pipeline?.verify();
+      const checksum = verified?.checksum ?? meta?.checksum;
+      const finalMeta: ObjectMeta | undefined = checksum
+        ? { ...meta, checksum }
+        : meta;
+      await this.publishWithPreconditions(
+        bucket,
+        key,
+        plainTempPath,
+        finalMeta,
+        options?.preconditions,
+      );
       const stored = await fs.stat(full);
-      return { size: bytesWritten, etag: await this.cachedMd5(full, stored) };
+      const info = await this.readObjectMeta(bucket, key);
+      return {
+        size: bytesWritten,
+        etag: await this.etagFor(full, stored, info),
+        checksum: info.checksum,
+      };
     } catch (error) {
       await fs.unlink(plainTempPath).catch(() => {});
       throw error;
     }
+  }
+
+  /**
+   * Evaluates write preconditions and publishes a plaintext temp file as the object, atomically with
+   * respect to other writers of the same key (one in-process lock per bucket/key).
+   * @throws PreconditionError when `If-None-Match: *` / `If-Match` do not hold; the temp file is NOT removed here.
+   */
+  async publishWithPreconditions(
+    bucket: string,
+    key: string,
+    plainTempPath: string,
+    meta: ObjectMeta | undefined,
+    preconditions?: WritePreconditions,
+    /** ETag to report instead of the file MD5 (multipart `md5-N`); bound to the published file's size/mtime. */
+    etagOverride?: string,
+  ): Promise<void> {
+    const full = this.resolveSafe(bucket, key);
+    await this.keyLock.run(`${bucket}/${key}`, async () => {
+      if (
+        preconditions?.ifNoneMatchAny ||
+        preconditions?.ifMatch !== undefined
+      ) {
+        let st: import('fs').Stats | undefined;
+        try {
+          st = await fs.stat(full);
+          if (!st.isFile()) st = undefined;
+        } catch {
+          st = undefined;
+        }
+        if (preconditions.ifNoneMatchAny && st) {
+          throw new PreconditionError('failed', 'The object already exists');
+        }
+        if (preconditions.ifMatch !== undefined) {
+          if (!st) throw new PreconditionError('no-such-key', 'No such key');
+          const current = await this.etagFor(
+            full,
+            st,
+            await this.readObjectMeta(bucket, key),
+          );
+          const wanted = preconditions.ifMatch
+            .split(',')
+            .map((v) => v.trim().replace(/^W\//, '').replace(/^"|"$/g, ''));
+          if (!wanted.includes(current) && !wanted.includes('*')) {
+            throw new PreconditionError('failed', 'ETag does not match');
+          }
+        }
+      }
+      await this.publishPlaintextTemp(bucket, key, plainTempPath);
+      let finalMeta = meta;
+      if (etagOverride) {
+        const published = await fs.stat(full);
+        finalMeta = {
+          ...meta,
+          etag: etagOverride,
+          etagFor: { size: published.size, mtimeMs: published.mtimeMs },
+        };
+      }
+      await this.writeObjectMeta(bucket, key, finalMeta);
+    });
   }
 
   /**

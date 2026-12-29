@@ -7,7 +7,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MultipartUploadEntity } from '../../entities/multipart-upload.entity';
 import { MultipartPartEntity } from '../../entities/multipart-part.entity';
-import { StorageService, type ObjectMeta } from '../storage/storage.service';
+import {
+  StorageService,
+  type ObjectMeta,
+  type WritePreconditions,
+} from '../storage/storage.service';
+import type { UploadPipeline } from '../../common/upload-pipeline';
+import type { ChecksumAlgorithm } from '../../common/checksums';
 import { uniqueSiblingTempPath } from '../../common/atomic-file';
 import { md5HexOfFile } from '../../common/file-md5';
 import { STREAM_UPLOAD_VALIDATION } from '../../common/upload-validation';
@@ -21,6 +27,11 @@ import * as fs from 'fs/promises';
 import * as fsSync from 'fs';
 import * as path from 'path';
 import { Readable } from 'stream';
+
+/** Part list of CompleteMultipartUpload does not match the stored parts (S3: InvalidPart). */
+export class InvalidPartError extends Error {}
+
+type StoredPartChecksum = { algorithm: ChecksumAlgorithm; value: string };
 
 @Injectable()
 export class MultipartService {
@@ -92,7 +103,8 @@ export class MultipartService {
     partNumber: number,
     source: NodeJS.ReadableStream,
     declaredContentLength?: number,
-  ): Promise<{ etag: string; size: number }> {
+    options?: { pipeline?: UploadPipeline },
+  ): Promise<{ etag: string; size: number; checksum?: StoredPartChecksum }> {
     if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10000) {
       throw new BadRequestException('partNumber must be 1..10000');
     }
@@ -103,17 +115,28 @@ export class MultipartService {
     const partDir = this.partDir(uploadId);
     await fs.mkdir(partDir, { recursive: true });
     const partPath = path.join(partDir, `${partNumber}.part`);
-    const { bytesWritten } = await streamToFile(
-      source,
-      partPath,
-      s3MultipartMaxPartBytes(),
-      partNumber === 1 ? STREAM_UPLOAD_VALIDATION : undefined,
-    );
-    if (bytesWritten === 0) {
-      await fs.unlink(partPath).catch(() => {});
-      throw new BadRequestException('part is empty');
+    // Write to a temp name first: a failed or corrupted retry must not destroy a good earlier part.
+    const tmpPath = `${partPath}.${crypto.randomUUID().slice(0, 8)}.tmp`;
+    let bytesWritten: number;
+    let checksum: StoredPartChecksum | undefined;
+    try {
+      ({ bytesWritten } = await streamToFile(
+        options?.pipeline ? options.pipeline.stream : source,
+        tmpPath,
+        s3MultipartMaxPartBytes(),
+        partNumber === 1 ? STREAM_UPLOAD_VALIDATION : undefined,
+      ));
+      checksum = options?.pipeline?.verify().checksum;
+      if (bytesWritten === 0) {
+        throw new BadRequestException('part is empty');
+      }
+      await fs.rename(tmpPath, partPath);
+    } catch (e) {
+      await fs.unlink(tmpPath).catch(() => {});
+      throw e;
     }
     const etag = await md5HexOfFile(partPath);
+    await this.writePartChecksum(partPath, checksum);
     const existing = await this.parts.findOne({
       where: { uploadRefId: up.id, partNumber },
     });
@@ -133,7 +156,39 @@ export class MultipartService {
         }),
       );
     }
-    return { etag, size: bytesWritten };
+    return { etag, size: bytesWritten, checksum };
+  }
+
+  /** Part checksums live beside the part file (no schema change; removed with the part directory). */
+  private async writePartChecksum(
+    partPath: string,
+    checksum: StoredPartChecksum | undefined,
+  ): Promise<void> {
+    const p = `${partPath}.json`;
+    if (!checksum) {
+      await fs.unlink(p).catch(() => {});
+      return;
+    }
+    await fs.writeFile(p, JSON.stringify(checksum), { mode: 0o600 });
+  }
+
+  private async readPartChecksum(
+    partPath: string,
+  ): Promise<StoredPartChecksum | undefined> {
+    try {
+      const j = JSON.parse(
+        await fs.readFile(`${partPath}.json`, 'utf8'),
+      ) as StoredPartChecksum;
+      if (
+        ['crc32', 'crc32c', 'sha1', 'sha256'].includes(j.algorithm) &&
+        typeof j.value === 'string'
+      ) {
+        return { algorithm: j.algorithm, value: j.value };
+      }
+    } catch {
+      /* none stored */
+    }
+    return undefined;
   }
 
   /**
@@ -142,13 +197,21 @@ export class MultipartService {
   async listParts(
     bucket: string,
     uploadId: string,
-  ): Promise<{ upload: MultipartUploadEntity; parts: MultipartPartEntity[] }> {
+  ): Promise<{
+    upload: MultipartUploadEntity;
+    parts: (MultipartPartEntity & { checksum?: StoredPartChecksum })[];
+  }> {
     const up = await this.getUpload(bucket, uploadId);
     const parts = await this.parts.find({
       where: { uploadRefId: up.id },
       order: { partNumber: 'ASC' },
     });
-    return { upload: up, parts };
+    const withChecksums = await Promise.all(
+      parts.map(async (p) =>
+        Object.assign(p, { checksum: await this.readPartChecksum(p.partPath) }),
+      ),
+    );
+    return { upload: up, parts: withChecksums };
   }
 
   /**
@@ -159,6 +222,11 @@ export class MultipartService {
     uploadId: string,
     key: string,
     orderedPartNumbers: number[],
+    options?: {
+      /** ETags the client listed per part number (unquoted, lower case); a mismatch is InvalidPart. */
+      expectedEtags?: Map<number, string>;
+      preconditions?: WritePreconditions;
+    },
   ): Promise<{ key: string; size: number; etag: string }> {
     const up = await this.getActiveUpload(bucket, uploadId);
     if (up.objectKey !== key.replace(/^\/+/, '')) {
@@ -176,11 +244,24 @@ export class MultipartService {
     ) {
       throw new BadRequestException('partNumbers mismatch');
     }
+    for (const row of rows) {
+      const wanted = options?.expectedEtags?.get(row.partNumber);
+      if (wanted !== undefined && wanted !== row.etag.toLowerCase()) {
+        throw new InvalidPartError(
+          `One or more of the specified parts could not be found or the ETag of part ${row.partNumber} does not match`,
+        );
+      }
+    }
     const fullPath = this.storage.resolveSafe(bucket, up.objectKey);
     await fs.mkdir(path.dirname(fullPath), { recursive: true });
     const plainTempPath = uniqueSiblingTempPath(fullPath, 'multipart');
     const hash = crypto.createHash('md5');
     let total: number;
+    // S3 multipart ETag: md5 of the concatenated binary part md5s, then -N.
+    const partDigests = crypto.createHash('md5');
+    for (const row of rows) partDigests.update(Buffer.from(row.etag, 'hex'));
+    // Also for a single part: Amazon S3 reports md5-of-md5 followed by -1 for a one-part multipart upload.
+    const multipartEtag = `${partDigests.digest('hex')}-${rows.length}`;
     try {
       const result = await streamToFile(
         Readable.from(this.readPartChunks(rows, hash)),
@@ -189,24 +270,31 @@ export class MultipartService {
         STREAM_UPLOAD_VALIDATION,
       );
       total = result.bytesWritten;
-      await this.storage.publishPlaintextTemp(
+      const pending = await this.storage.peekPendingUploadMeta(
+        bucket,
+        uploadId,
+      );
+      await this.storage.publishWithPreconditions(
         bucket,
         up.objectKey,
         plainTempPath,
-      );
-      await this.storage.writeObjectMeta(
-        bucket,
-        up.objectKey,
-        await this.storage.takePendingUploadMeta(bucket, uploadId),
+        pending,
+        options?.preconditions,
+        multipartEtag,
       );
     } catch (error) {
       await fs.unlink(plainTempPath).catch(() => {});
       throw error;
     }
+    await this.storage.discardPendingUploadMeta(bucket, uploadId);
     up.status = 'completed';
     await this.uploads.save(up);
     await this.cleanupUploadParts(up.id, uploadId);
-    return { key: up.objectKey, size: total, etag: hash.digest('hex') };
+    return {
+      key: up.objectKey,
+      size: total,
+      etag: multipartEtag,
+    };
   }
 
   /**

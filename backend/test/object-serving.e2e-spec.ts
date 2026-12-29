@@ -676,12 +676,15 @@ describe('Object serving (e2e)', () => {
     });
   });
 
-  describe('aws-chunked uploads (data-integrity guard, was only in the 0.1.5-patched image)', () => {
+  describe('malformed aws-chunked uploads are refused and never stored (data-integrity guard)', () => {
+    // Since 0.3.0 well-formed aws-chunked bodies are decoded (see upload-integrity.e2e-spec.ts). What must
+    // stay true from 0.2.0: a body carrying chunk framing is never stored as the object. A streaming
+    // request without x-amz-decoded-content-length cannot be validated and is refused precisely.
     it.each([
       'STREAMING-UNSIGNED-PAYLOAD-TRAILER',
       'STREAMING-AWS4-HMAC-SHA256-PAYLOAD',
     ])(
-      'a PUT with x-amz-content-sha256=%s is refused with 501 and nothing is stored',
+      'a PUT with x-amz-content-sha256=%s but no x-amz-decoded-content-length is 411 MissingContentLength and nothing is stored',
       async (sha) => {
         const framed = Buffer.from('5\r\nhello\r\n0\r\n\r\n');
         const r = await signed('PUT', `/${PRIV}/chunked/${sha}.txt`, {
@@ -689,20 +692,26 @@ describe('Object serving (e2e)', () => {
           contentType: 'text/plain',
           headers: { 'X-Amz-Content-Sha256': sha },
         });
-        expect(r.status).toBe(501);
-        expect(r.body.toString()).toContain('<Code>NotImplemented</Code>');
+        expect(r.status).toBe(411);
+        expect(r.body.toString()).toContain(
+          '<Code>MissingContentLength</Code>',
+        );
         const get = await signed('GET', `/${PRIV}/chunked/${sha}.txt`);
         expect(get.status).toBe(404);
       },
     );
 
-    it('Content-Encoding aws-chunked is refused the same way', async () => {
+    it('Content-Encoding aws-chunked without a STREAMING-* payload hash is 400 InvalidRequest and nothing is stored', async () => {
       const r = await signed('PUT', `/${PRIV}/chunked/enc.txt`, {
         body: Buffer.from('hello'),
         contentType: 'text/plain',
         headers: { 'Content-Encoding': 'aws-chunked' },
       });
-      expect(r.status).toBe(501);
+      expect(r.status).toBe(400);
+      expect(r.body.toString()).toContain('<Code>InvalidRequest</Code>');
+      expect((await signed('GET', `/${PRIV}/chunked/enc.txt`)).status).toBe(
+        404,
+      );
     });
   });
 

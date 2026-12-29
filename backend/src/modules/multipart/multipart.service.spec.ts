@@ -341,7 +341,18 @@ describe('MultipartService.complete', () => {
           await fs.rename(plainTempPath, objectPath);
         },
       ),
+      /**
+       * Mimics StorageService.publishWithPreconditions without locks or sidecars (rename only).
+       */
+      publishWithPreconditions: jest.fn(
+        async (_bucket: string, _key: string, plainTempPath: string) => {
+          await fs.mkdir(path.dirname(objectPath), { recursive: true });
+          await fs.rename(plainTempPath, objectPath);
+        },
+      ),
       writeObjectMeta: jest.fn().mockResolvedValue(undefined),
+      peekPendingUploadMeta: jest.fn().mockResolvedValue({}),
+      discardPendingUploadMeta: jest.fn().mockResolvedValue(undefined),
       takePendingUploadMeta: jest.fn().mockResolvedValue({}),
     } as unknown as StorageService;
 
@@ -357,27 +368,49 @@ describe('MultipartService.complete', () => {
     };
   }
 
-  it('stitches parts without reading complete parts into buffers', async () => {
+  it('stitches parts without reading complete parts into buffers and reports the S3 multipart ETag (md5 of part md5s, -N)', async () => {
     const payloads = [Buffer.from('safe '), Buffer.from('streamed object')];
     const { service, objectPath } = await createCompletionService(payloads);
     const readFile = jest
       .spyOn(fs, 'readFile')
       .mockRejectedValue(new Error('complete must stream files'));
 
+    // Amazon S3: md5( md5(part1) || md5(part2) ) followed by -<number of parts>.
+    const expectedEtag = `${crypto
+      .createHash('md5')
+      .update(
+        Buffer.concat(
+          payloads.map((p) => crypto.createHash('md5').update(p).digest()),
+        ),
+      )
+      .digest('hex')}-2`;
+
     await expect(
       service.complete('my-bucket', 'complete-upload', 'object.bin', [1, 2]),
     ).resolves.toEqual({
       key: 'object.bin',
       size: Buffer.concat(payloads).length,
-      etag: crypto
-        .createHash('md5')
-        .update(Buffer.concat(payloads))
-        .digest('hex'),
+      etag: expectedEtag,
     });
     expect(readFile).not.toHaveBeenCalled();
     readFile.mockRestore();
     await expect(fs.readFile(objectPath)).resolves.toEqual(
       Buffer.concat(payloads),
+    );
+  });
+
+  it('a one-part multipart upload also gets md5(part md5)-1, as Amazon S3 reports it', async () => {
+    const payloads = [Buffer.from('only part')];
+    const { service } = await createCompletionService(payloads);
+    const result = await service.complete(
+      'my-bucket',
+      'complete-upload',
+      'object.bin',
+      [1],
+    );
+    const partMd5 = crypto.createHash('md5').update(payloads[0]).digest();
+    expect(result.etag).toBe(
+      `${crypto.createHash('md5').update(partMd5).digest('hex')}-1`,
     );
   });
 

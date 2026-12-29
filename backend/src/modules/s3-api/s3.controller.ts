@@ -35,11 +35,22 @@ import {
   ifRangeAllowsRange,
   parseRange,
 } from '../../common/http-object';
-import type { ObjectMeta } from '../storage/storage.service';
+import {
+  PreconditionError,
+  type ObjectMeta,
+  type WritePreconditions,
+} from '../storage/storage.service';
+import { InvalidPartError } from '../multipart/multipart.service';
+import {
+  createUploadPipeline,
+  toIntegrityError,
+} from '../../common/upload-pipeline';
+import { CHECKSUM_HEADERS } from '../../common/checksums';
 import {
   filterBucketsForPrincipal,
   type S3AuthedRequest,
 } from './s3-access.types';
+import type { SigningContext } from '../../common/aws-chunked';
 
 /**
  * Path-style S3: GET /, PUT /bucket, GET /bucket?list-type=2, GET|PUT|HEAD|DELETE /bucket/key/...
@@ -163,20 +174,6 @@ export class S3Controller {
         .send(err('NoSuchBucket', 'No such bucket'));
     }
 
-    if (method === 'PUT' && isAwsChunkedUpload(req)) {
-      // Storing the chunk framing as the object would silently corrupt it: refuse (S3 clients can
-      // fall back to a plain body with Content-Length, e.g. AWS_REQUEST_CHECKSUM_CALCULATION=when_required).
-      return res
-        .status(501)
-        .type('application/xml')
-        .send(
-          err(
-            'NotImplemented',
-            'aws-chunked / STREAMING-* payload signing is not supported; send a plain body with Content-Length',
-          ),
-        );
-    }
-
     if (method === 'PUT' && req.headers['x-amz-copy-source'] !== undefined) {
       return res
         .status(501)
@@ -215,44 +212,25 @@ export class S3Controller {
     if (method === 'PUT') {
       try {
         const meta = metaFromRequestHeaders(req, key);
+        const pipeline = createUploadPipeline(req, req.headers, signingOf(req));
         const stored = await this.storage.putObjectFromStream(
           bucket,
           key,
           req,
           s3MaxSinglePutBytes(),
           meta,
+          { pipeline, preconditions: preconditionsOf(req) },
         );
         res.setHeader('ETag', `"${stored.etag}"`);
+        if (stored.checksum) {
+          res.setHeader(
+            CHECKSUM_HEADERS[stored.checksum.algorithm],
+            stored.checksum.value,
+          );
+        }
       } catch (e) {
-        if (e instanceof MalwareDetectedError) {
-          return res
-            .status(403)
-            .type('application/xml')
-            .send(err('AccessDenied', 'malware detected'));
-        }
-        if (e instanceof MalwareScanFailedError) {
-          return res
-            .status(503)
-            .type('application/xml')
-            .send(err('ServiceUnavailable', 'malware scan failed'));
-        }
-        if (isLimitExceeded(e)) {
-          return res
-            .status(400)
-            .type('application/xml')
-            .send(
-              err(
-                'EntityTooLarge',
-                'Object exceeds S3_MAX_SINGLE_PUT_BYTES; use multipart',
-              ),
-            );
-        }
-        if (e instanceof BadRequestException) {
-          return res
-            .status(400)
-            .type('application/xml')
-            .send(err('InvalidRequest', badRequestMessage(e)));
-        }
+        const mapped = mapUploadError(res, e);
+        if (mapped) return mapped;
         throw e;
       }
       return res.status(200).end();
@@ -344,6 +322,16 @@ export class S3Controller {
     res.setHeader('Last-Modified', new Date(mtimeSeconds * 1000).toUTCString());
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (
+      info.checksum &&
+      String(req.headers['x-amz-checksum-mode'] ?? '').toUpperCase() ===
+        'ENABLED'
+    ) {
+      res.setHeader(
+        CHECKSUM_HEADERS[info.checksum.algorithm],
+        info.checksum.value,
+      );
+    }
     // No stored value: revalidate every time (ETag/Last-Modified make that cheap) and never let a
     // shared cache keep a private object.
     const isPublic = await this.storage
@@ -490,15 +478,20 @@ export class S3Controller {
           /^\d+$/.test(contentLengthHeader)
             ? Number(contentLengthHeader)
             : undefined;
-        const { etag } = await this.multipart.uploadPartFromStream(
+        const pipeline = createUploadPipeline(req, req.headers, signingOf(req));
+        const { etag, checksum } = await this.multipart.uploadPartFromStream(
           bucket,
           uploadId,
           partNumber,
           req,
-          declaredContentLength,
+          pipeline.chunked ? undefined : declaredContentLength,
+          { pipeline },
         );
         const quoted = `"${etag}"`;
         res.setHeader('ETag', quoted);
+        if (checksum) {
+          res.setHeader(CHECKSUM_HEADERS[checksum.algorithm], checksum.value);
+        }
         const xml = `<?xml version="1.0" encoding="UTF-8"?><ETag>${escapeXml(quoted)}</ETag>`;
         return res.type('application/xml').send(xml);
       }
@@ -506,7 +499,8 @@ export class S3Controller {
       if (method === 'POST' && uploadId && !hasUploads) {
         const body = await readRequestBodyLimited(req, 1024 * 1024);
         const xmlBody = body.length ? body.toString('utf8') : '';
-        let partNumbers = parseCompleteMultipartXml(xmlBody);
+        const requested = parseCompleteMultipartXml(xmlBody);
+        let partNumbers = requested.map((p) => p.partNumber);
         if (!partNumbers.length) {
           const listed = await this.multipart.listParts(bucket, uploadId);
           partNumbers = listed.parts.map((p) => p.partNumber);
@@ -516,6 +510,16 @@ export class S3Controller {
           uploadId,
           key,
           partNumbers,
+          {
+            expectedEtags: requested.some((p) => p.etag)
+              ? new Map(
+                  requested
+                    .filter((p) => p.etag)
+                    .map((p) => [p.partNumber, p.etag!]),
+                )
+              : undefined,
+            preconditions: preconditionsOf(req),
+          },
         );
         const quoted = `"${result.etag}"`;
         const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -559,7 +563,7 @@ export class S3Controller {
   ${slice
     .map(
       (p) =>
-        `<Part><PartNumber>${p.partNumber}</PartNumber><LastModified>${toAmzTime(p.createdAt ?? new Date())}</LastModified><ETag>&quot;${escapeXml(p.etag)}&quot;</ETag><Size>${p.size}</Size></Part>`,
+        `<Part><PartNumber>${p.partNumber}</PartNumber><LastModified>${toAmzTime(p.createdAt ?? new Date())}</LastModified><ETag>&quot;${escapeXml(p.etag)}&quot;</ETag><Size>${p.size}</Size>${checksumXml(p.checksum)}</Part>`,
     )
     .join('')}
 </ListPartsResult>`;
@@ -579,15 +583,104 @@ export class S3Controller {
   }
 }
 
+/** Signing context of a verified header signature, for chunk-signature chaining. */
+function signingOf(req: Request): SigningContext | undefined {
+  return (req as S3AuthedRequest).s3Signing;
+}
+
+/** `If-None-Match: *` and `If-Match` of a write request. */
+function preconditionsOf(req: Request): WritePreconditions | undefined {
+  const inm = req.headers['if-none-match'];
+  const im = req.headers['if-match'];
+  const out: WritePreconditions = {};
+  if (typeof inm === 'string' && inm.trim() === '*') out.ifNoneMatchAny = true;
+  if (typeof im === 'string' && im.trim() !== '') out.ifMatch = im;
+  return out.ifNoneMatchAny || out.ifMatch !== undefined ? out : undefined;
+}
+
+/**
+ * Maps errors of a PutObject / UploadPart / Complete to the S3 XML answer. Returns undefined for errors
+ * that are not upload errors (the caller rethrows them).
+ */
+function mapUploadError(res: Response, e: unknown): Response | undefined {
+  if (e instanceof MalwareDetectedError) {
+    return res
+      .status(403)
+      .type('application/xml')
+      .send(err('AccessDenied', 'malware detected'));
+  }
+  if (e instanceof MalwareScanFailedError) {
+    return res
+      .status(503)
+      .type('application/xml')
+      .send(err('ServiceUnavailable', 'malware scan failed'));
+  }
+  if (isLimitExceeded(e)) {
+    return res
+      .status(400)
+      .type('application/xml')
+      .send(
+        err(
+          'EntityTooLarge',
+          'Object exceeds S3_MAX_SINGLE_PUT_BYTES; use multipart',
+        ),
+      );
+  }
+  const integrity = toIntegrityError(e);
+  if (integrity) {
+    return res
+      .status(integrity.status)
+      .type('application/xml')
+      .send(err(integrity.code, integrity.message));
+  }
+  if (e instanceof PreconditionError) {
+    if (e.kind === 'no-such-key') {
+      return res
+        .status(404)
+        .type('application/xml')
+        .send(err('NoSuchKey', 'The specified key does not exist'));
+    }
+    return res
+      .status(412)
+      .type('application/xml')
+      .send(
+        err(
+          'PreconditionFailed',
+          'At least one of the pre-conditions you specified did not hold',
+        ),
+      );
+  }
+  if (e instanceof BadRequestException) {
+    return res
+      .status(400)
+      .type('application/xml')
+      .send(err('InvalidRequest', badRequestMessage(e)));
+  }
+  return undefined;
+}
+
 /**
  * Extracts PartNumber values from CompleteMultipartUpload XML body.
  */
-function parseCompleteMultipartXml(xml: string): number[] {
-  const parts: number[] = [];
-  const re = /<PartNumber>\s*(\d+)\s*<\/PartNumber>/gi;
+function parseCompleteMultipartXml(
+  xml: string,
+): { partNumber: number; etag?: string }[] {
+  const parts: { partNumber: number; etag?: string }[] = [];
+  const re = /<Part>([\s\S]*?)<\/Part>/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(xml)) !== null) {
-    parts.push(parseInt(m[1], 10));
+    const n = /<PartNumber>\s*(\d+)\s*<\/PartNumber>/i.exec(m[1]);
+    if (!n) continue;
+    const e = /<ETag>\s*([^<]*?)\s*<\/ETag>/i.exec(m[1]);
+    parts.push({
+      partNumber: parseInt(n[1], 10),
+      etag: e
+        ? e[1]
+            .replace(/&quot;/g, '"')
+            .replace(/^"|"$/g, '')
+            .toLowerCase()
+        : undefined,
+    });
   }
   return parts;
 }
@@ -596,6 +689,14 @@ function parseCompleteMultipartXml(xml: string): number[] {
  * Maps multipart service exceptions to S3 XML error responses.
  */
 function mapMultipartError(res: Response, e: unknown): Response {
+  if (e instanceof InvalidPartError) {
+    return res
+      .status(400)
+      .type('application/xml')
+      .send(err('InvalidPart', e.message));
+  }
+  const shared = mapUploadError(res, e);
+  if (shared) return shared;
   if (e instanceof MalwareDetectedError) {
     return res
       .status(403)
@@ -686,6 +787,17 @@ function isLimitExceeded(error: unknown): boolean {
   );
 }
 
+/** `<ChecksumSHA256>..</ChecksumSHA256>` style element of a stored part checksum. */
+function checksumXml(
+  c:
+    | { algorithm: 'crc32' | 'crc32c' | 'sha1' | 'sha256'; value: string }
+    | undefined,
+): string {
+  if (!c) return '';
+  const tag = `Checksum${c.algorithm.toUpperCase()}`;
+  return `<${tag}>${escapeXml(c.value)}</${tag}>`;
+}
+
 function toAmzTime(d: Date): string {
   return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
@@ -718,14 +830,4 @@ function metaFromRequestHeaders(req: Request, key: string): ObjectMeta {
   const cache = normalizeCacheControl(one('cache-control'));
   if (cache) meta.cacheControl = cache;
   return meta;
-}
-
-/**
- * True for uploads that use the aws-chunked content encoding (STREAMING-* payload hashes), whose
- * body carries chunk framing and trailers that this server does not decode.
- */
-function isAwsChunkedUpload(req: Request): boolean {
-  const sha = String(req.headers['x-amz-content-sha256'] ?? '');
-  const encoding = String(req.headers['content-encoding'] ?? '').toLowerCase();
-  return sha.startsWith('STREAMING-') || encoding.includes('aws-chunked');
 }

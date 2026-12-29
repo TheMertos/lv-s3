@@ -9,10 +9,24 @@ export type S3AccessMeta = {
   serviceAccountId: number | null;
 };
 
+/**
+ * What a verified header signature (SigV4) leaves behind so that the chunk signatures of a
+ * `STREAMING-AWS4-HMAC-SHA256-PAYLOAD[-TRAILER]` upload can be chained from the request signature.
+ * Never set for presigned (query) or anonymous requests.
+ */
+export type S3SigningContext = {
+  kSigning: Buffer;
+  amzDate: string;
+  scope: string;
+  seedSignature: string;
+};
+
 /** Express request augmented with verified S3 identity. */
 export type S3AuthedRequest = Request & {
   s3AccessKey?: string;
   s3AccessMeta?: S3AccessMeta;
+  /** Present only after a valid `Authorization` header signature. */
+  s3Signing?: S3SigningContext;
 };
 
 /**

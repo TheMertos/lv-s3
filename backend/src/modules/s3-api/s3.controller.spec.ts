@@ -164,12 +164,20 @@ describe('S3Controller streaming uploads', () => {
 
     await controller.handle(req as any, res as any);
 
+    // The body goes through the upload pipeline (decoding + digests); the request stays the source.
     expect(storage.putObjectFromStream).toHaveBeenCalledWith(
       'bucket',
       'object.txt',
       req,
       3,
       { contentType: 'text/plain' },
+      {
+        pipeline: expect.objectContaining({
+          verify: expect.any(Function),
+          chunked: false,
+        }),
+        preconditions: undefined,
+      },
     );
     expect(res.statusCode).toBe(200);
     expect(res.setHeader).toHaveBeenCalledWith(
@@ -287,6 +295,12 @@ describe('S3Controller streaming uploads', () => {
       1,
       req,
       4,
+      {
+        pipeline: expect.objectContaining({
+          verify: expect.any(Function),
+          chunked: false,
+        }),
+      },
     );
     expect(res.headers.ETag).toBe('"part-etag"');
   });

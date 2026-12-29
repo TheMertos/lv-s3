@@ -16,11 +16,18 @@ export function signS3Request(params: {
   contentType?: string;
   /** Extra signed request headers (e.g. Cache-Control, Content-Disposition). */
   extraHeaders?: Record<string, string>;
+  /**
+   * Streaming uploads (aws-chunked): the exact `x-amz-content-sha256` marker to sign
+   * (e.g. STREAMING-UNSIGNED-PAYLOAD-TRAILER) and the length of the framed body that will be sent.
+   */
+  streaming?: { marker: string; framedLength: number };
 }): Record<string, string> {
   const region = params.region ?? 'us-east-1';
   const body = params.body ?? Buffer.alloc(0);
   /** Must match `SigV4Middleware` default when this header is sent (SHA256 of empty body). */
-  const payloadHash = createHash('sha256').update(body).digest('hex');
+  const payloadHash = params.streaming
+    ? params.streaming.marker
+    : createHash('sha256').update(body).digest('hex');
   const headers: Record<string, string> = {
     'X-Amz-Content-Sha256': payloadHash,
   };
@@ -31,6 +38,11 @@ export function signS3Request(params: {
     headers['Content-Type'] = params.contentType ?? 'application/octet-stream';
   }
   Object.assign(headers, params.extraHeaders ?? {});
+  if (params.streaming) {
+    // Sign the length of the framed body that is actually sent, and a stable content type.
+    headers['Content-Length'] = String(params.streaming.framedLength);
+    headers['Content-Type'] = params.contentType ?? 'application/octet-stream';
+  }
   const req: Request = {
     method: params.method,
     host: params.host,

@@ -50,7 +50,9 @@ export function checkHeaderDate(p: {
   dateMs: number;
   maxSkewSec: number;
 }): TimeCheck {
-  return Math.abs(p.now - p.dateMs) > p.maxSkewSec * 1000 ? SKEWED : { ok: true };
+  return Math.abs(p.now - p.dateMs) > p.maxSkewSec * 1000
+    ? SKEWED
+    : { ok: true };
 }
 
 /** Validity window of a presigned URL. */
