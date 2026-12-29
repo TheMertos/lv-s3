@@ -54,6 +54,7 @@ import {
   MAX_DELETE_BODY_BYTES,
 } from '../../common/delete-xml';
 import { MAX_LIST_KEYS } from '../storage/list-engine';
+import { mapStorageError } from '../../common/storage-errors';
 import {
   buildMultipartByteranges,
   multipartByterangesLength,
@@ -1323,6 +1324,19 @@ function mapUploadError(res: Response, e: unknown): Response | undefined {
       .status(400)
       .type('application/xml')
       .send(err('InvalidRequest', badRequestMessage(e)));
+  }
+  const storage = mapStorageError(e);
+  if (storage) {
+    // The upload body may still be arriving: answer, then close the connection instead of leaving a half-read
+    // request on a keep-alive socket (the client would hang waiting for the server to drain it).
+    res.setHeader('Connection', 'close');
+    if (storage.retryAfterSec !== undefined) {
+      res.setHeader('Retry-After', String(storage.retryAfterSec));
+    }
+    return res
+      .status(storage.status)
+      .type('application/xml')
+      .send(err(storage.code, storage.message));
   }
   return undefined;
 }

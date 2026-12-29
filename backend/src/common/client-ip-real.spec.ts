@@ -1,6 +1,7 @@
 import * as http from 'http';
 import type { AddressInfo } from 'net';
-import express, { type Request } from 'express';
+import * as express from 'express';
+import type { Request } from 'express';
 import { resolveClientIp } from './client-ip';
 
 /**
