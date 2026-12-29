@@ -17,6 +17,14 @@ describe('Disk full handling (e2e)', () => {
   let h: Harness;
   const realCreateWriteStream = fsSync.createWriteStream;
 
+  /** The client answer for a storage failure must not reveal the data directory, any absolute path or the errno. */
+  function expectNoInternals(r: Res): void {
+    const text = JSON.stringify(r.headers) + r.body.toString();
+    expect(text).not.toContain(h.storageRoot);
+    expect(text).not.toMatch(/\/(tmp|data|var|root|home)\//);
+    expect(text).not.toMatch(/ENOSPC|EDQUOT|errno|syscall/i);
+  }
+
   /** Lists every file below the bucket directory except sidecar metadata and the bucket meta file. */
   async function strayFiles(): Promise<string[]> {
     const out: string[] = [];
@@ -87,7 +95,7 @@ describe('Disk full handling (e2e)', () => {
     expect(r.status).toBe(503);
     expect(code(r)).toBe('ServiceUnavailable');
     expect(r.headers['retry-after']).toBeDefined();
-    expect(r.body.toString()).not.toContain(h.storageRoot); // no path leak
+    expectNoInternals(r);
     expect(await strayFiles()).toEqual([]);
     expect((await h.signed('HEAD', `/${B}/full/new.bin`)).status).toBe(404);
   });
@@ -99,6 +107,7 @@ describe('Disk full handling (e2e)', () => {
     const r = await h.signed('PUT', `/${B}/keep.txt`, { body: BIG });
     jest.restoreAllMocks();
     expect(r.status).toBe(503);
+    expectNoInternals(r);
     const got = await h.signed('GET', `/${B}/keep.txt`);
     expect(got.body.equals(original)).toBe(true);
     expect((await strayFiles()).filter((f) => f !== 'keep.txt')).toEqual([]);
@@ -122,6 +131,7 @@ describe('Disk full handling (e2e)', () => {
     jest.restoreAllMocks();
     expect(bad.status).toBe(503);
     expect(code(bad)).toBe('ServiceUnavailable');
+    expectNoInternals(bad);
     // part 1 can still be completed
     const done = await h.signed(
       'POST',
@@ -146,6 +156,7 @@ describe('Disk full handling (e2e)', () => {
     });
     jest.restoreAllMocks();
     expect(r.status).toBe(503);
+    expectNoInternals(r);
     expect((await h.signed('HEAD', `/${B}/copy-dst.bin`)).status).toBe(404);
     expect((await h.signed('GET', `/${B}/copy-src.bin`)).body.equals(BIG)).toBe(
       true,
