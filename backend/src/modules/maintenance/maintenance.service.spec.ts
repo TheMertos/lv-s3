@@ -76,11 +76,21 @@ describe('MaintenanceService', () => {
     expect(abortOlderThan).toHaveBeenLastCalledWith(3);
   });
 
-  it('refuses a stray-file age below one hour (a temp file may be a slow upload still in progress)', async () => {
+  it.each(['0.1', '0.5', '0.99'])(
+    'raises a stray-file age of %s hours to the one hour floor (a temp file may be a slow upload still in progress)',
+    async (hours) => {
+      env.MAINTENANCE_STRAY_MAX_AGE_HOURS = hours;
+      const svc = await make();
+      await svc.runOnce();
+      expect(cleanup.mock.calls[0][1].maxAgeMs).toBe(3_600_000);
+    },
+  );
+
+  it('treats 0 as unusable configuration and keeps the 24 hour default', async () => {
     env.MAINTENANCE_STRAY_MAX_AGE_HOURS = '0';
     const svc = await make();
     await svc.runOnce();
-    expect(cleanup.mock.calls[0][1].maxAgeMs).toBeGreaterThanOrEqual(3_600_000);
+    expect(cleanup.mock.calls[0][1].maxAgeMs).toBe(24 * 3_600_000);
   });
 
   it('ignores garbage configuration and keeps the defaults', async () => {

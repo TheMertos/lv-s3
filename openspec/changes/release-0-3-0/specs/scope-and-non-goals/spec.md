@@ -41,8 +41,19 @@ Publishing multi-arch images to Docker Hub SHALL NOT be restored in this release
 - **THEN** it pushes only to the in-cluster registry
 
 ### Requirement: Only Signature Version 4 is supported
-The server SHALL authenticate requests with AWS Signature Version 4 only; SigV2 (`AWSAccessKeyId`/`Signature`/`Expires` query authentication or `Authorization: AWS key:sig`) MUST be refused with `403 AccessDenied`, and the documentation SHALL tell boto3 users to set `signature_version='s3v4'` for presigned URLs.
+The server SHALL authenticate requests with AWS Signature Version 4 only. Signature Version 2 (query authentication with `AWSAccessKeyId`, `Signature` and `Expires`, or an `Authorization` header using the legacy `AWS` scheme) MUST be refused with `403 AccessDenied`, and the documentation SHALL tell boto3 users to set `signature_version='s3v4'` for presigned URLs.
 
 #### Scenario: SigV2 presigned URL
 - **WHEN** a client presigns a URL with the legacy SigV2 scheme (the boto3 default for us-east-1 without `s3v4`)
 - **THEN** the response is 403 `AccessDenied`
+
+### Requirement: Response compression is not implemented
+The server SHALL NOT compress object or listing responses. TLS termination and any compression of text belong to the reverse proxy in front of the service, which can apply it per route without knowing about ranges, validators or stored encodings.
+
+#### Scenario: Accept-Encoding
+- **WHEN** a client sends `Accept-Encoding: gzip, br` for any object
+- **THEN** the response carries the stored bytes unchanged and no `Content-Encoding` other than one stored with the object
+
+#### Scenario: Reason
+- **WHEN** the question is why a text object is not compressed by the server
+- **THEN** the documented answer is: the production objects are PDF, images and video (never compressible), compression would have to coexist with Range, weak ETags and stored `Content-Encoding`, and that logic is a regression risk on every response for no benefit to the current deployment
