@@ -64,13 +64,17 @@ export function presignQuery(params: {
   secretAccessKey: string;
   extraQuery?: Record<string, string>;
   expires?: number;
+  /** Signing time (default: now). Lets tests build links signed hours or days ago. */
+  signedAt?: Date;
+  /** Raw X-Amz-Expires value (e.g. 'abc'); overrides `expires`. */
+  expiresRaw?: string;
 }): string {
   const enc = (v: string) =>
     encodeURIComponent(v).replace(
       /[!'()*]/g,
       (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
     );
-  const now = new Date();
+  const now = params.signedAt ?? new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const dateStamp = amzDate.slice(0, 8);
   const region = 'us-east-1';
@@ -80,7 +84,7 @@ export function presignQuery(params: {
     'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
     'X-Amz-Credential': `${params.accessKeyId}/${scope}`,
     'X-Amz-Date': amzDate,
-    'X-Amz-Expires': String(params.expires ?? 300),
+    'X-Amz-Expires': params.expiresRaw ?? String(params.expires ?? 300),
     'X-Amz-SignedHeaders': 'host',
     'X-Amz-Content-Sha256': 'UNSIGNED-PAYLOAD',
   };

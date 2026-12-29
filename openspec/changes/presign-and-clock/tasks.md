@@ -1,13 +1,13 @@
 # Tasks
 
 ## 1. Red tests first
-- [ ] 1.1 Unit tests of the time rules with a fake clock (past valid, expired, future beyond skew, small forward skew, Expires bounds, header skew both directions) - red output saved
-- [ ] 1.2 e2e: presigned GET signed 1 h and 6 days ago (date injected into the signer), expired, future, tampered date/expires
-- [ ] 1.3 Keep the old 0.2.0 tests that asserted the 900 s presign limit and rewrite them to state the new rule (do not delete)
+- [x] 1.1 Unit tests of the time rules with a fake clock (past valid, expired, future beyond skew, small forward skew, Expires bounds, header skew both directions) - red output saved
+- [x] 1.2 e2e: presigned GET signed 1 h and 6 days ago (date injected into the signer), expired, future, tampered date/expires
+- [x] 1.3 Keep the old 0.2.0 tests that asserted the 900 s presign limit and rewrite them to state the new rule (do not delete) - none existed (grep of backend/src and backend/test), new tests cover both rules
 
 ## 2. Implementation
-- [ ] 2.1 `common/clock.ts`
-- [ ] 2.2 Split the check in `verifyPresigned`, `AuthorizationQueryParametersError`
+- [x] 2.1 `common/clock.ts`
+- [x] 2.2 Split the check in `verifyPresigned`, `AuthorizationQueryParametersError`
 - [ ] 2.3 Docs: README env table, SECURITY.md note
 
 ## 3. Verification

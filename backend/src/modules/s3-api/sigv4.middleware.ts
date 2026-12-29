@@ -12,6 +12,11 @@ import {
   presignMaxExpiresSec,
   s3Sigv4MaxSkewSec,
 } from '../../config/validate-env';
+import {
+  checkHeaderDate,
+  checkPresignDate,
+  parseAmzDate,
+} from '../../common/sigv4-time';
 import { IamPolicyService } from '../iam/iam-policy.service';
 import { mapS3RequestToIam } from '../iam/iam-s3-action';
 import { StorageService } from '../storage/storage.service';
@@ -27,6 +32,9 @@ import {
 @Injectable()
 export class SigV4Middleware implements NestMiddleware {
   private readonly logger = new Logger(SigV4Middleware.name);
+
+  /** Server clock in ms; replaced in tests. */
+  clock: () => number = () => Date.now();
 
   constructor(
     @InjectRepository(ServiceAccountEntity)
@@ -142,10 +150,8 @@ export class SigV4Middleware implements NestMiddleware {
     const url = new URL(req.url || '/', `http://${host}`);
     const credential = url.searchParams.get('X-Amz-Credential') || '';
     const amzDate = url.searchParams.get('X-Amz-Date') || '';
-    const expiresSec = parseInt(
-      url.searchParams.get('X-Amz-Expires') || '0',
-      10,
-    );
+    const expiresRaw = url.searchParams.get('X-Amz-Expires') ?? '';
+    const expiresSec = /^\d+$/.test(expiresRaw) ? Number(expiresRaw) : NaN;
     const signedHeadersParam =
       url.searchParams.get('X-Amz-SignedHeaders') || '';
     const signature = url.searchParams.get('X-Amz-Signature') || '';
@@ -161,18 +167,8 @@ export class SigV4Middleware implements NestMiddleware {
       xmlError(res, 403, 'AccessDenied', 'Invalid credential scope');
       return false;
     }
-    if (!amzDate || !signedHeadersParam || !signature || expiresSec < 1) {
+    if (!amzDate || !signedHeadersParam || !signature) {
       xmlError(res, 403, 'AccessDenied', 'Invalid presigned URL');
-      return false;
-    }
-    const maxExpires = presignMaxExpiresSec();
-    if (expiresSec > maxExpires) {
-      xmlError(
-        res,
-        403,
-        'AccessDenied',
-        'Presigned URL expiry exceeds maximum',
-      );
       return false;
     }
     const requestMs = parseAmzDate(amzDate);
@@ -180,18 +176,16 @@ export class SigV4Middleware implements NestMiddleware {
       xmlError(res, 403, 'AccessDenied', 'Invalid X-Amz-Date');
       return false;
     }
-    const maxSkewMs = s3Sigv4MaxSkewSec() * 1000;
-    if (Math.abs(Date.now() - requestMs) > maxSkewMs) {
-      xmlError(
-        res,
-        403,
-        'RequestTimeTooSkewed',
-        'The difference between the request time and the server time is too large',
-      );
-      return false;
-    }
-    if (Date.now() > requestMs + expiresSec * 1000) {
-      xmlError(res, 403, 'AccessDenied', 'Request has expired');
+    // A presigned URL lives until X-Amz-Date + X-Amz-Expires; the skew window only bounds a future date.
+    const timing = checkPresignDate({
+      now: this.clock(),
+      dateMs: requestMs,
+      expiresSec,
+      maxSkewSec: s3Sigv4MaxSkewSec(),
+      maxExpiresSec: presignMaxExpiresSec(),
+    });
+    if (!timing.ok) {
+      xmlError(res, timing.status, timing.code, timing.message);
       return false;
     }
     const secret = await this.resolveSecret(accessKey);
@@ -298,14 +292,13 @@ export class SigV4Middleware implements NestMiddleware {
     if (requestMs === null) {
       return xmlError(res, 403, 'AccessDenied', 'Invalid x-amz-date');
     }
-    const maxSkewMs = s3Sigv4MaxSkewSec() * 1000;
-    if (Math.abs(Date.now() - requestMs) > maxSkewMs) {
-      return xmlError(
-        res,
-        403,
-        'RequestTimeTooSkewed',
-        'The difference between the request time and the server time is too large',
-      );
+    const timing = checkHeaderDate({
+      now: this.clock(),
+      dateMs: requestMs,
+      maxSkewSec: s3Sigv4MaxSkewSec(),
+    });
+    if (!timing.ok) {
+      return xmlError(res, timing.status, timing.code, timing.message);
     }
 
     const secret = await this.resolveSecret(accessKey);
@@ -606,21 +599,6 @@ function xmlError(
 
 function escapeXml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-/**
- * Parses AWS SigV4 timestamp (YYYYMMDDTHHMMSSZ) to UTC milliseconds.
- */
-function parseAmzDate(amzDate: string): number | null {
-  if (!/^\d{8}T\d{6}Z$/.test(amzDate)) return null;
-  const y = parseInt(amzDate.slice(0, 4), 10);
-  const mo = parseInt(amzDate.slice(4, 6), 10) - 1;
-  const d = parseInt(amzDate.slice(6, 8), 10);
-  const h = parseInt(amzDate.slice(9, 11), 10);
-  const mi = parseInt(amzDate.slice(11, 13), 10);
-  const s = parseInt(amzDate.slice(13, 15), 10);
-  const ms = Date.UTC(y, mo, d, h, mi, s);
-  return Number.isNaN(ms) ? null : ms;
 }
 
 /** Response sink for a verification whose failure must not answer the request. */
