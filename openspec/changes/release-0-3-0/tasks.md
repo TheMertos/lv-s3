@@ -15,6 +15,12 @@
 - [ ] 3.3 Post-deploy: 28-check script, new checks, byte equality, bucket root 403, anonymous PUT/DELETE 403, data survived -- NOT DONE against production. Done instead: `lvs3-verify-030.py --no-writes` against LIVE 0.2.0 (`release/verify-030-BEFORE-readonly-0.2.0.txt`: 24/29, the 5 failures are exactly the 0.3.0-only features) and the full script (55 checks) against the locally built production image booted like the manifest (`release/verify-030-REAL-IMAGE-local.txt`: 55/55, byte equality of the three QSTP PDFs, 0 temp accounts left)
 - [ ] 3.4 Browser PDF check against the public link before and after the release -- BEFORE done (Firefox 159 and Chromium 161, 20 pages, 94.8 % / 94.7 % non-white, screenshots looked at: `release/browser/before/`); AFTER not done (nothing was released)
 
+## 3b. Security and load gate (added with 0.4.0; blocks 3.1)
+- [ ] 3b.1 `mcp-server` section 8 (security acceptance items 1-11) green with evidence in `reports/security/`
+- [ ] 3b.2 `load-and-abuse-tests` finished: no open defect, every NOT PROVEN item named
+- [ ] 3b.3 Rollback rehearsal repeated with the 0.4.0 migration applied (0.2.0 image on a copy of the data)
+- [ ] 3b.4 Network probe from a restricted pod in namespace ci passes 3 times in a row within 5 s each; otherwise stop and record the exact commands in `deploy/k8s/corenty/README.md`
+
 ## 4. Close out
 - [ ] 4.1 Archive finished changes with `openspec archive <name> --yes` -- deliberately NOT done: the six changes describe behaviour that is implemented, tested and pushed but not live. Archiving moves the specs into `openspec/specs/` as the current truth; do it after the release
 - [x] 4.2 `openspec validate --all --strict` (6 passed, 0 failed)

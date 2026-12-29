@@ -39,3 +39,18 @@ After rollout the operator SHALL run the 28-check script plus the new 0.3.0 chec
 #### Scenario: Byte equality
 - **WHEN** a public PDF is downloaded
 - **THEN** its SHA-256 equals the local file's
+
+### Requirement: Security and load acceptance gate
+The release MUST NOT start unless every item of `openspec/changes/mcp-server` section 8 (security acceptance) is green with evidence under `reports/security/`, and no defect found by `openspec/changes/load-and-abuse-tests` is open; an item that cannot be proven SHALL be reported as not proven and blocks the release unless the owner accepts it in writing.
+
+#### Scenario: Red or unproven item
+- **WHEN** one security acceptance item is red or not proven
+- **THEN** no Jenkins build is started for a release and the report names the item
+
+#### Scenario: Additive schema keeps rollback open
+- **WHEN** the 0.4.0 tables exist in the database
+- **THEN** the 0.2.0 image started on a copy of that database serves the existing objects (the rehearsal is repeated with the 0.4.0 migration applied)
+
+#### Scenario: Honest wording
+- **WHEN** the release notes are written
+- **THEN** they state that all security testing was done by the project itself and that no outside review took place
