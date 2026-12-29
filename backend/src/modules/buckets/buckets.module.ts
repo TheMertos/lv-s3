@@ -7,5 +7,6 @@ import { BucketsController } from './buckets.controller';
   imports: [StorageModule],
   controllers: [BucketsController],
   providers: [BucketsService],
+  exports: [BucketsService],
 })
 export class BucketsModule {}
