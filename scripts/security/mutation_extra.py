@@ -45,3 +45,9 @@ MUTATIONS += [
     ('config: MCP trust proxy follows any value', [('cfg', r"if \(!/\^\[1-9\]\$/\.test\(raw\)\)\s*throw new McpConfigError\('MCP_TRUST_PROXY must be a hop count from 1 to 9'\);", '')], CFG),
     ('config: MCP trust proxy defaults on', [('cfg', r"if \(raw === '' \|\| raw === '0' \|\| raw\.toLowerCase\(\) === 'false'\) return false;", '')], CFG),
 ]
+
+FB = 'src/common/first-byte-timeout'
+MUTATIONS += [
+    ('first-byte: also closes connections that sent bytes', [('fb', r"if \(socket\.bytesRead === 0\)", 'if (true as boolean)')], FB),
+    ('first-byte: never closes', [('fb', r"if \(socket\.bytesRead === 0\)", 'if (false as boolean)')], FB),
+]

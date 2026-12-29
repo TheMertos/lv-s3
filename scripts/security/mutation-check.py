@@ -43,6 +43,7 @@ FILES = {
 SA = os.path.join(SRC, 'modules', 'service-accounts')
 FILES['claims'] = os.path.join(SA, 'claims.service.ts')
 FILES['claimsctl'] = os.path.join(SA, 'service-accounts.controller.ts')
+FILES['fb'] = os.path.join(SRC, 'common', 'first-byte-timeout.ts')
 for key, rel in {
     'http': 'http-listener.ts',
     'lockout': 'auth-lockout.ts',

@@ -14,6 +14,7 @@ import { runMigrations } from './migration-runner';
 import { ConnectionTracker } from './common/graceful-shutdown';
 import { runShutdown } from './common/shutdown-sequence';
 import { SpaNotFoundFilter } from './spa-not-found.filter';
+import { installFirstByteTimeout } from './common/first-byte-timeout';
 import { parseMcpConfig } from './modules/mcp/mcp-config';
 import { buildRuntime } from './modules/mcp/runtime';
 import { startMcpHttp } from './modules/mcp/http-listener';
@@ -57,6 +58,12 @@ function positiveEnv(
   if (!Number.isInteger(n) || n < (allowZero ? 0 : 1)) return fallback;
   return n;
 }
+
+/** A connection that sends nothing for this long is closed (see first-byte-timeout.ts). */
+const FIRST_BYTE_TIMEOUT_MS = parseInt(
+  process.env.FIRST_BYTE_TIMEOUT_MS ?? '15000',
+  10,
+);
 
 async function bootstrap() {
   validateEnv();
@@ -133,6 +140,7 @@ async function bootstrap() {
   await admin.init();
   const adminServer = admin.getHttpServer() as import('http').Server;
   // installed before the first request so in-flight requests are counted during a shutdown
+  installFirstByteTimeout(adminServer, FIRST_BYTE_TIMEOUT_MS);
   const adminTracker = new ConnectionTracker(adminServer);
   await admin.listen(adminPort, '0.0.0.0');
 
@@ -155,6 +163,7 @@ async function bootstrap() {
   );
   await s3.init();
   const s3Server = s3.getHttpServer() as import('http').Server;
+  installFirstByteTimeout(s3Server, FIRST_BYTE_TIMEOUT_MS);
   const s3Tracker = new ConnectionTracker(s3Server);
   await s3.listen(s3Port, '0.0.0.0');
 
@@ -176,6 +185,7 @@ async function bootstrap() {
         version: rt.version,
       },
       (srv) => {
+        installFirstByteTimeout(srv, FIRST_BYTE_TIMEOUT_MS);
         mcpTracker = new ConnectionTracker(srv);
       },
     );
