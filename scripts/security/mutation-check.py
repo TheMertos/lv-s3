@@ -40,6 +40,9 @@ FILES = {
     'upload': os.path.join(SRC, 'common', 'upload-validation.ts'),
 }
 # extra files are added by later tasks (http listener, lockout, host check, claims); they are skipped when absent
+SA = os.path.join(SRC, 'modules', 'service-accounts')
+FILES['claims'] = os.path.join(SA, 'claims.service.ts')
+FILES['claimsctl'] = os.path.join(SA, 'service-accounts.controller.ts')
 for key, rel in {
     'http': 'http-listener.ts',
     'lockout': 'auth-lockout.ts',

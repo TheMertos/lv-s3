@@ -12,6 +12,9 @@ import {
   Param,
   Patch,
   Req,
+  Res,
+  HttpCode,
+  NotFoundException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -19,7 +22,7 @@ import {
   ApiCreatedResponse,
   ApiOkResponse,
 } from '@nestjs/swagger';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -31,6 +34,7 @@ import { CreateServiceAccountDto } from './dto/create-service-account.dto';
 import { ServiceAccountCreatedDto } from './dto/service-account-created.dto';
 import { ServiceAccountListItemDto } from './dto/service-account-list-item.dto';
 import { AuditService } from '../audit/audit.service';
+import { ClaimsService } from './claims.service';
 import { ApiStandardErrors } from '../../common/swagger/api-error.decorator';
 import { resolveClientIp } from '../../common/client-ip';
 
@@ -47,6 +51,7 @@ export class ServiceAccountsController {
     private readonly svc: ServiceAccountsService,
     private readonly audit: AuditService,
     private readonly iam: IamPolicyService,
+    private readonly claims: ClaimsService,
   ) {}
 
   @Post()
@@ -66,6 +71,35 @@ export class ServiceAccountsController {
       ip: resolveClientIp(req, req.ip),
     });
     return created;
+  }
+
+  /**
+   * Redeems a one-time claim created by the MCP server for a new service account. Needs an admin login: the secret
+   * never travels through MCP. The first redemption returns the access key and secret, every later one is a 404.
+   */
+  @Post('claims/:id/redeem')
+  @HttpCode(200)
+  @ApiOkResponse({
+    description:
+      'Access key and secret key (shown once). 404 when unknown, used or expired.',
+  })
+  async redeemClaim(
+    @Req() req: AuthedRequest,
+    @Param('id') id: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<{ accessKey: string; secretKey: string }> {
+    res.setHeader('Cache-Control', 'no-store');
+    const out = await this.claims.redeem(id);
+    if (!out) throw new NotFoundException('Claim not found');
+    await this.audit.record({
+      action: 'SERVICE_ACCOUNT_CLAIM_REDEEM',
+      actorId: req.user.userId,
+      actorName: req.user.username ?? null,
+      resourceType: 'service_account',
+      resourceId: out.accessKey,
+      ip: resolveClientIp(req, req.ip),
+    });
+    return out;
   }
 
   @Get()
