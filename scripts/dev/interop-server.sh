@@ -8,7 +8,11 @@ mkdir -p "$SCRATCH"
 # stop only the server this script started earlier (recorded PID), never by name pattern
 if docker exec lvs3-dev-node20 test -f /work/.interop/server.pid 2>/dev/null; then
   docker exec lvs3-dev-node20 bash -c 'kill "$(cat /work/.interop/server.pid)" 2>/dev/null || true; rm -f /work/.interop/server.pid'
-  sleep 1
+  # the server drains in-flight requests before it exits (graceful shutdown): wait until its port is free
+  for i in $(seq 1 60); do
+    curl -fsS -m 1 http://127.0.0.1:19001/health >/dev/null 2>&1 || break
+    sleep 0.5
+  done
 fi
 # fresh data every run (after the old server is gone, so its PID file is still readable above)
 docker exec lvs3-dev-node20 rm -rf /work/.interop

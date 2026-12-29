@@ -42,6 +42,7 @@ import {
   type WritePreconditions,
 } from '../storage/storage.service';
 import { InvalidPartError } from '../multipart/multipart.service';
+import { parseCompleteMultipartXml } from '../../common/complete-multipart-xml';
 import { InvalidKeyError, parseS3Path } from '../../common/s3-path';
 import {
   createUploadPipeline,
@@ -1339,32 +1340,6 @@ function mapUploadError(res: Response, e: unknown): Response | undefined {
       .send(err(storage.code, storage.message));
   }
   return undefined;
-}
-
-/**
- * Extracts PartNumber values from CompleteMultipartUpload XML body.
- */
-function parseCompleteMultipartXml(
-  xml: string,
-): { partNumber: number; etag?: string }[] {
-  const parts: { partNumber: number; etag?: string }[] = [];
-  const re = /<Part>([\s\S]*?)<\/Part>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(xml)) !== null) {
-    const n = /<PartNumber>\s*(\d+)\s*<\/PartNumber>/i.exec(m[1]);
-    if (!n) continue;
-    const e = /<ETag>\s*([^<]*?)\s*<\/ETag>/i.exec(m[1]);
-    parts.push({
-      partNumber: parseInt(n[1], 10),
-      etag: e
-        ? e[1]
-            .replace(/&quot;/g, '"')
-            .replace(/^"|"$/g, '')
-            .toLowerCase()
-        : undefined,
-    });
-  }
-  return parts;
 }
 
 /**
