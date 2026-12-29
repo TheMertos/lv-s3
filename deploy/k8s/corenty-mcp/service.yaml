@@ -1,0 +1,14 @@
+# ClusterIP only, on purpose: the MCP listener is reachable from inside the cluster and, through the tailnet, with
+# `kubectl port-forward svc/lvs3-mcp 9100:9100`. There is no Ingress, NodePort or LoadBalancer for it, and the public
+# ingress of the S3 port is not changed by this overlay.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lvs3-mcp
+  namespace: corenty
+  labels: { app: lvs3, app.kubernetes.io/component: mcp }
+spec:
+  type: ClusterIP
+  selector: { app: lvs3 }
+  ports:
+    - { name: mcp, port: 9100, targetPort: mcp, protocol: TCP }

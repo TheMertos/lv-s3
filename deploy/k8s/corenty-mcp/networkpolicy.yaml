@@ -1,0 +1,17 @@
+# PROPOSAL, not applied by the deploy script: it only takes effect on a cluster whose CNI enforces NetworkPolicy, and
+# a policy that selects the lvs3 pod also changes what may reach its other ports, so it must be reviewed by the cluster
+# owner before use. It allows the MCP port only from pods labelled `lvs3-mcp-client=true` in the same namespace; the
+# S3 and admin ports are listed unrestricted so applying it does not cut the ingress controller off.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lvs3-mcp-ingress
+  namespace: corenty
+spec:
+  podSelector: { matchLabels: { app: lvs3 } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { lvs3-mcp-client: "true" } }
+      ports:
+        - { protocol: TCP, port: 9100 }

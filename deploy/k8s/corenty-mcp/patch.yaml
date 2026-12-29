@@ -1,0 +1,27 @@
+# Enables the MCP HTTP listener. The token file is a Secret that the operator creates by hand (never in this repository):
+# one `id:class:token` line per token, class read|write|admin, token at least 32 characters.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lvs3
+  namespace: corenty
+spec:
+  template:
+    spec:
+      containers:
+        - name: lvs3
+          ports:
+            - { name: s3, containerPort: 9000 }
+            - { name: admin, containerPort: 9001 }
+            - { name: mcp, containerPort: 9100 }
+          env:
+            - { name: MCP_HTTP_PORT, value: "9100" }
+            - { name: MCP_HTTP_HOST, value: "0.0.0.0" }
+            - { name: MCP_ALLOWED_HOSTS, value: "lvs3-mcp.corenty.svc:9100,lvs3-mcp.corenty.svc.cluster.local:9100,lvs3-mcp:9100" }
+            - { name: MCP_TOKENS_FILE, value: /etc/lvs3-mcp/tokens }
+            - { name: MCP_PUBLIC_S3_URL, value: "https://cdn.corenty.com" }
+          volumeMounts:
+            - { name: mcp-tokens, mountPath: /etc/lvs3-mcp, readOnly: true }
+      volumes:
+        - name: mcp-tokens
+          secret: { secretName: lvs3-mcp-tokens, defaultMode: 0440 }

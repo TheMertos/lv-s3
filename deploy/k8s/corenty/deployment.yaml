@@ -16,6 +16,10 @@ spec:
     spec:
       # SHUTDOWN_NOTICE_MS (3 s) + SHUTDOWN_GRACE_MS (25 s) must fit: the kubelet sends SIGKILL after this many seconds.
       terminationGracePeriodSeconds: 40
+      # The pod never calls the Kubernetes API: no token is mounted.
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: lvs3
           image: themertos/lv-s3:0.1.5
@@ -48,9 +52,18 @@ spec:
           # in the release AFTER the rollback target has this endpoint.
           readinessProbe: { tcpSocket: { port: s3 }, initialDelaySeconds: 5, periodSeconds: 10 }
           livenessProbe: { tcpSocket: { port: s3 }, initialDelaySeconds: 20, periodSeconds: 20 }
+          # EXCEPTION, on purpose: the image starts as root so the entrypoint can chown the /data volume and then drops to an
+          # unprivileged user with gosu. runAsNonRoot therefore cannot be set; the five capabilities below are exactly what
+          # chown and the privilege drop need, everything else is dropped. The root filesystem stays writable (the app
+          # writes /tmp and its own cache); the data volume is the only intended write target.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
           resources:
             requests: { cpu: 100m, memory: 256Mi }
-            limits: { memory: 1Gi }
+            limits: { cpu: "2", memory: 1Gi }
           volumeMounts: [{ name: data, mountPath: /data }]
       volumes:
         - name: data

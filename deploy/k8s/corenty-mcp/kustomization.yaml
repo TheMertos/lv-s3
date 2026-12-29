@@ -1,0 +1,9 @@
+# Opt-in overlay: `kubectl apply -k deploy/k8s/corenty-mcp` after the base is deployed and the Secret exists.
+# Without the Secret the pod would refuse to start (an MCP listener without tokens never starts), so create it first.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../corenty
+  - service.yaml
+patches:
+  - path: patch.yaml
