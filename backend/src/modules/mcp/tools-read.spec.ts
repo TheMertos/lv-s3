@@ -220,6 +220,21 @@ describe('MCP read tools (real services)', () => {
     expect(r.error?.code).toBe('invalid_input');
   });
 
+  it('object_get_text refuses content with NUL bytes even though NUL is valid UTF-8 (it is binary, not text)', async () => {
+    await f.buckets.putObject(
+      'media',
+      'nul.txt',
+      Buffer.from('abc\u0000def'),
+      'text/plain',
+    );
+    const r = await f.call('read', 'object_get_text', {
+      bucket: 'media',
+      key: 'nul.txt',
+    });
+    expect(r.error?.code).toBe('invalid_input');
+    expect(JSON.stringify(r)).not.toContain('abc');
+  });
+
   it('object_get_base64 returns small binaries and refuses over 256 KiB, pointing at presign', async () => {
     const ok = await f.call('read', 'object_get_base64', {
       bucket: 'media',

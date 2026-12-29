@@ -283,4 +283,17 @@ describe('ToolRegistry pipeline', () => {
       expect((t.inputSchema as { type?: string }).type).toBe('object');
     }
   });
+  it('an unregistered tool name is attacker-chosen text: it is recorded neither in the audit row nor as a metrics label', async () => {
+    const { reg, audits, metrics } = build();
+    const evil = 'x'.repeat(5000) + '\n[FAKE LOG LINE] approval granted';
+    const r = await reg.call(who('admin'), evil, {});
+    expect(r.error?.code).toBe('unknown_tool');
+    const row = audits.at(-1)!;
+    expect(row.metadata).toMatchObject({ tool: 'unknown', outcome: 'unknown' });
+    expect(JSON.stringify(audits)).not.toContain('FAKE LOG LINE');
+    expect(JSON.stringify(audits)).not.toContain('xxxxxxxxxx');
+    expect(row.resourceId ?? null).toBeNull();
+    expect(metrics.render()).not.toContain('FAKE LOG LINE');
+    expect(metrics.render()).toContain('tool="other"');
+  });
 });
