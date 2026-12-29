@@ -9,6 +9,7 @@ import { ServiceAccountAllowedBuckets1730510000000 } from './migrations/17305100
 import { MultipartBigintSizes1730600000000 } from './migrations/1730600000000-MultipartBigintSizes';
 import { SharedCounters1730700000000 } from './migrations/1730700000000-SharedCounters';
 import { IamPolicies1730800000000 } from './migrations/1730800000000-IamPolicies';
+import { McpApprovals1730900000000 } from './migrations/1730900000000-McpApprovals';
 import {
   makeSqliteTransactionsSafe,
   resolveDatabaseOptions,
@@ -36,6 +37,7 @@ export async function runMigrations(): Promise<void> {
       MultipartBigintSizes1730600000000,
       SharedCounters1730700000000,
       IamPolicies1730800000000,
+      McpApprovals1730900000000,
     ],
     migrationsTableName: 'typeorm_migrations',
   });

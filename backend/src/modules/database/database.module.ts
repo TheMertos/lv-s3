@@ -12,6 +12,8 @@ import { UsedRefreshTokenEntity } from '../../entities/used-refresh-token.entity
 import { SharedCounterEntity } from '../../entities/shared-counter.entity';
 import { IamPolicyEntity } from '../../entities/iam-policy.entity';
 import { ServiceAccountPolicyEntity } from '../../entities/service-account-policy.entity';
+import { McpApprovalEntity } from '../../entities/mcp-approval.entity';
+import { McpSecretClaimEntity } from '../../entities/mcp-secret-claim.entity';
 import {
   makeSqliteTransactionsSafe,
   resolveDatabaseOptions,
@@ -45,6 +47,8 @@ let sharedSqlite: Promise<DataSource> | null = null;
             SharedCounterEntity,
             IamPolicyEntity,
             ServiceAccountPolicyEntity,
+            McpApprovalEntity,
+            McpSecretClaimEntity,
           ],
           synchronize:
             config.get<string>('TYPEORM_SYNC') === 'true' &&

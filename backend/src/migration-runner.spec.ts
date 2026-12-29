@@ -46,15 +46,17 @@ describe('runMigrations', () => {
         'shared_counters',
         'iam_policies',
         'service_account_policies',
+        'mcp_approvals',
+        'mcp_secret_claims',
         'typeorm_migrations',
       ]);
 
-      expect(tables).toHaveLength(11);
+      expect(tables).toHaveLength(13);
       expect(
         await dataSource.query(
           'SELECT COUNT(*) AS "count" FROM "typeorm_migrations"',
         ),
-      ).toEqual([{ count: 10 }]);
+      ).toEqual([{ count: 11 }]);
 
       const largeSize = 50 * 1024 * 1024 * 1024;
       await dataSource.query(
