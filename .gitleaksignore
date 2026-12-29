@@ -1,0 +1,6 @@
+# Reviewed false positives (placeholders, test fixtures, example env); no live credential.
+fcfe214eb70b2f89000cd290e9119abeec37b68c:scripts/interop/interop_curl.sh:curl-auth-user:40
+d490887e42507dd157aea3d4c23e05bb917b9c13:backend/src/modules/maintenance/stray-files.spec.ts:generic-api-key:35
+6b258c71247b92d238106fda04bdc5aebf3a970f:backend/.env.example:generic-api-key:16
+6b258c71247b92d238106fda04bdc5aebf3a970f:backend/src/config/validate-env.ts:generic-api-key:9
+6b258c71247b92d238106fda04bdc5aebf3a970f:e2e/start-backend.sh:generic-api-key:13
