@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -9,11 +10,15 @@ describe('ServiceAccountsService', () => {
   let service: ServiceAccountsService;
 
   const repoDelete = jest.fn();
+  const repoExist = jest.fn();
+  const repoUpdate = jest.fn();
   const joinDelete = jest.fn();
 
   beforeEach(async () => {
     jest.clearAllMocks();
     repoDelete.mockResolvedValue({ affected: 1 });
+    repoExist.mockResolvedValue(true);
+    repoUpdate.mockResolvedValue({ affected: 1 });
     joinDelete.mockResolvedValue({ affected: 2 });
 
     const module: TestingModule = await Test.createTestingModule({
@@ -21,7 +26,11 @@ describe('ServiceAccountsService', () => {
         ServiceAccountsService,
         {
           provide: getRepositoryToken(ServiceAccountEntity),
-          useValue: { delete: repoDelete },
+          useValue: {
+            delete: repoDelete,
+            exist: repoExist,
+            update: repoUpdate,
+          },
         },
         {
           provide: getRepositoryToken(ServiceAccountPolicyEntity),
@@ -47,6 +56,29 @@ describe('ServiceAccountsService', () => {
 
       expect(joinDelete).toHaveBeenCalledWith({ serviceAccountId: 42 });
       expect(repoDelete).toHaveBeenCalledWith({ id: 42 });
+    });
+
+    it('is NotFound for an unknown id and deletes nothing', async () => {
+      repoExist.mockResolvedValue(false);
+      await expect(service.delete(999)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(joinDelete).not.toHaveBeenCalled();
+      expect(repoDelete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('disable', () => {
+    it('disables an existing account', async () => {
+      await service.disable(42);
+      expect(repoUpdate).toHaveBeenCalledWith({ id: 42 }, { disabled: true });
+    });
+
+    it('is NotFound for an unknown id', async () => {
+      repoUpdate.mockResolvedValue({ affected: 0 });
+      await expect(service.disable(999)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
   });
 });

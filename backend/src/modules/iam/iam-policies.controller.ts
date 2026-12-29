@@ -1,4 +1,8 @@
 import {
+  PositiveIntPipe,
+  parsePositiveInt,
+} from '../../common/positive-int.pipe';
+import {
   Body,
   Controller,
   Delete,
@@ -89,8 +93,10 @@ export class IamPoliciesController {
    */
   @Get(':id')
   @ApiOkResponse({ type: IamPolicyDto })
-  async get(@Param('id') id: string): Promise<IamPolicyDto> {
-    const policy = await this.svc.get(Number(id));
+  async get(
+    @Param('id', PositiveIntPipe) idParam: string,
+  ): Promise<IamPolicyDto> {
+    const policy = await this.svc.get(parsePositiveInt(idParam));
     return toIamPolicyDto(policy);
   }
 
@@ -105,10 +111,10 @@ export class IamPoliciesController {
   @ApiOkResponse({ type: IamPolicyDto })
   async update(
     @Req() req: AuthedRequest,
-    @Param('id') id: string,
+    @Param('id', PositiveIntPipe) idParam: string,
     @Body() dto: UpdateIamPolicyDto,
   ): Promise<IamPolicyDto> {
-    const policyId = Number(id);
+    const policyId = parsePositiveInt(idParam);
     const updated = await this.svc.update(policyId, {
       name: dto.name,
       document: dto.document,
@@ -134,9 +140,9 @@ export class IamPoliciesController {
   @ApiOkResponse()
   async remove(
     @Req() req: AuthedRequest,
-    @Param('id') id: string,
+    @Param('id', PositiveIntPipe) idParam: string,
   ): Promise<void> {
-    const policyId = Number(id);
+    const policyId = parsePositiveInt(idParam);
     await this.svc.delete(policyId);
     await this.audit.record({
       action: 'IAM_POLICY_DELETE',
@@ -158,10 +164,10 @@ export class IamPoliciesController {
   @ApiOkResponse()
   async attach(
     @Req() req: AuthedRequest,
-    @Param('id') id: string,
+    @Param('id', PositiveIntPipe) idParam: string,
     @Body() dto: AttachIamPolicyDto,
   ): Promise<void> {
-    const policyId = Number(id);
+    const policyId = parsePositiveInt(idParam);
     await this.svc.attach(policyId, dto.serviceAccountId);
     await this.audit.record({
       action: 'IAM_POLICY_ATTACH',
@@ -184,10 +190,10 @@ export class IamPoliciesController {
   @ApiOkResponse()
   async detach(
     @Req() req: AuthedRequest,
-    @Param('id') id: string,
+    @Param('id', PositiveIntPipe) idParam: string,
     @Body() dto: AttachIamPolicyDto,
   ): Promise<void> {
-    const policyId = Number(id);
+    const policyId = parsePositiveInt(idParam);
     await this.svc.detach(policyId, dto.serviceAccountId);
     await this.audit.record({
       action: 'IAM_POLICY_DETACH',

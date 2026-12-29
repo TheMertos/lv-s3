@@ -1,4 +1,8 @@
 import {
+  PositiveIntPipe,
+  parsePositiveInt,
+} from '../../common/positive-int.pipe';
+import {
   Controller,
   Get,
   Post,
@@ -77,8 +81,12 @@ export class ServiceAccountsController {
    */
   @Get(':id/policies')
   @ApiOkResponse({ type: [IamPolicyDto] })
-  async listPolicies(@Param('id') id: string): Promise<IamPolicyDto[]> {
-    const rows = await this.iam.listForServiceAccount(Number(id));
+  async listPolicies(
+    @Param('id', PositiveIntPipe) idParam: string,
+  ): Promise<IamPolicyDto[]> {
+    const rows = await this.iam.listForServiceAccount(
+      parsePositiveInt(idParam),
+    );
     return rows.map(toIamPolicyDto);
   }
 
@@ -86,16 +94,16 @@ export class ServiceAccountsController {
   @ApiOkResponse()
   async disable(
     @Req() req: AuthedRequest,
-    @Param('id') id: string,
+    @Param('id', PositiveIntPipe) idParam: string,
   ): Promise<void> {
-    const accountId = Number(id);
+    const accountId = parsePositiveInt(idParam);
     await this.svc.disable(accountId);
     await this.audit.record({
       action: 'SERVICE_ACCOUNT_DISABLE',
       actorId: req.user.userId,
       actorName: req.user.username ?? null,
       resourceType: 'service_account',
-      resourceId: id,
+      resourceId: String(parsePositiveInt(idParam)),
       ip: resolveClientIp(req, req.ip),
     });
   }
@@ -104,15 +112,15 @@ export class ServiceAccountsController {
   @ApiOkResponse()
   async remove(
     @Req() req: AuthedRequest,
-    @Param('id') id: string,
+    @Param('id', PositiveIntPipe) idParam: string,
   ): Promise<void> {
-    await this.svc.delete(Number(id));
+    await this.svc.delete(parsePositiveInt(idParam));
     await this.audit.record({
       action: 'SERVICE_ACCOUNT_DELETE',
       actorId: req.user.userId,
       actorName: req.user.username ?? null,
       resourceType: 'service_account',
-      resourceId: id,
+      resourceId: String(parsePositiveInt(idParam)),
       ip: resolveClientIp(req, req.ip),
     });
   }

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -70,14 +70,19 @@ export class ServiceAccountsService {
   }
 
   async disable(id: number): Promise<void> {
-    await this.repo.update({ id }, { disabled: true });
+    const res = await this.repo.update({ id }, { disabled: true });
+    if (!res.affected) throw new NotFoundException('Service account not found');
   }
 
   /**
    * Deletes a service account and its IAM policy join rows.
    * @param id - Service account id
+   * @throws NotFoundException when no such account exists (nothing is changed then)
    */
   async delete(id: number): Promise<void> {
+    if (!(await this.repo.exist({ where: { id } }))) {
+      throw new NotFoundException('Service account not found');
+    }
     await this.joinRepo.delete({ serviceAccountId: id });
     await this.repo.delete({ id });
   }
