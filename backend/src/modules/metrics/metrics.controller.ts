@@ -13,6 +13,7 @@ import { timingSafeEqual } from 'crypto';
 import type { Request } from 'express';
 import { MetricsGauges } from './metrics-gauges.service';
 import { MetricsRegistry } from './metrics.registry';
+import { mcpMetrics } from '../mcp/mcp-metrics';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
@@ -39,7 +40,9 @@ export class MetricsController {
   @Header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
   async metrics(@Req() req: Request): Promise<string> {
     this.authorise(req);
-    return this.registry.render(await this.gauges.gauges());
+    return (
+      this.registry.render(await this.gauges.gauges()) + mcpMetrics.render()
+    );
   }
 
   private authorise(req: Request): void {

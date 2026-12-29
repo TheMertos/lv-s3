@@ -14,6 +14,10 @@ import { runMigrations } from './migration-runner';
 import { ConnectionTracker } from './common/graceful-shutdown';
 import { runShutdown } from './common/shutdown-sequence';
 import { SpaNotFoundFilter } from './spa-not-found.filter';
+import { parseMcpConfig } from './modules/mcp/mcp-config';
+import { buildRuntime } from './modules/mcp/runtime';
+import { startMcpHttp } from './modules/mcp/http-listener';
+import { startTokenReload } from './modules/mcp/token-reload';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 import {
   isAdminSwaggerEnabled,
@@ -56,6 +60,8 @@ function positiveEnv(
 
 async function bootstrap() {
   validateEnv();
+  // Fail fast: an MCP listener without a valid token must never start (this throws before anything is opened).
+  const mcpConfig = parseMcpConfig();
 
   const database = resolveDatabaseOptions();
   const isProd = process.env.NODE_ENV === 'production';
@@ -152,6 +158,32 @@ async function bootstrap() {
   const s3Tracker = new ConnectionTracker(s3Server);
   await s3.listen(s3Port, '0.0.0.0');
 
+  // The MCP Streamable HTTP listener: its own port, off unless MCP_HTTP_PORT is set, never routed by the public ingress.
+  let mcpTracker: ConnectionTracker | null = null;
+  let stopTokenReload: () => void = () => undefined;
+  if (mcpConfig.http) {
+    const rt = buildRuntime(admin);
+    stopTokenReload = startTokenReload(rt.auth, process.env);
+    await startMcpHttp(
+      {
+        cfg: rt.cfg,
+        auth: rt.auth,
+        registry: rt.registry,
+        lockout: rt.lockout,
+        metrics: rt.metrics,
+        audit: rt.audit,
+        trustProxy: rt.trustProxy,
+        version: rt.version,
+      },
+      (srv) => {
+        mcpTracker = new ConnectionTracker(srv);
+      },
+    );
+    logger.log(
+      `MCP HTTP ${mcpConfig.http.host}:${mcpConfig.http.port} (${rt.registry.names().length} tools, readOnly=${rt.cfg.readOnly})`,
+    );
+  }
+
   // SIGTERM (rolling restart) and SIGINT: fail readiness first, let running downloads/uploads finish, then close.
   // Kubernetes sends SIGTERM and waits terminationGracePeriodSeconds before SIGKILL; keep SHUTDOWN_GRACE_MS below it.
   const graceMs = positiveEnv('SHUTDOWN_GRACE_MS', 25_000);
@@ -162,11 +194,13 @@ async function bootstrap() {
       servers: [
         { name: 's3', tracker: s3Tracker },
         { name: 'admin', tracker: adminTracker },
+        ...(mcpTracker ? [{ name: 'mcp', tracker: mcpTracker }] : []),
       ],
       noticeDelayMs: noticeMs,
       graceMs,
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       closeApps: async () => {
+        stopTokenReload();
         await s3.close();
         await admin.close();
       },

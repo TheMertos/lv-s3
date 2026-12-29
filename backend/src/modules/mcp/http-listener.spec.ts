@@ -1,5 +1,6 @@
 import * as request from 'supertest';
 import * as http from 'http';
+import * as net from 'net';
 import type { AddressInfo } from 'net';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -612,7 +613,6 @@ function listen(
 
 function rawRequest(port: number, lines: string[]): Promise<number> {
   return new Promise((resolve, reject) => {
-    const net = require('net') as typeof import('net');
     const sock = net.connect(port, '127.0.0.1');
     let buf = '';
     sock.on('data', (d) => (buf += d.toString()));

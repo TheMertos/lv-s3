@@ -1,5 +1,5 @@
 import * as http from 'http';
-import express = require('express');
+import * as express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { McpConfig } from './mcp-config';
@@ -230,7 +230,10 @@ export function createMcpHttpApp(deps: McpHttpDeps): express.Express {
 }
 
 /** Starts the listener with connection limits and timeouts so slow or numerous clients cannot hold it hostage. */
-export function startMcpHttp(deps: McpHttpDeps): Promise<http.Server> {
+export function startMcpHttp(
+  deps: McpHttpDeps,
+  onCreate?: (server: http.Server) => void,
+): Promise<http.Server> {
   const http_ = deps.cfg.http!;
   const server = http.createServer(createMcpHttpApp(deps));
   server.headersTimeout = 10_000;
@@ -238,6 +241,7 @@ export function startMcpHttp(deps: McpHttpDeps): Promise<http.Server> {
   server.keepAliveTimeout = 5_000;
   server.maxHeadersCount = 50;
   server.maxConnections = 512;
+  onCreate?.(server);
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(http_.port, http_.host, () => resolve(server));
