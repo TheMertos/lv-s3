@@ -88,6 +88,47 @@ describe('StorageService write preconditions and stored ETags', () => {
     expect(info.etag).toMatch(/^[0-9a-f]{32}$/);
   });
 
+  async function publishWithEtag(
+    s: StorageService,
+    root: string,
+    content: string,
+  ): Promise<string> {
+    await s.createBucket('b').catch(() => undefined);
+    const tmp = path.join(root, 'b', `.t-${Math.random()}.tmp`);
+    await fs.writeFile(tmp, Buffer.from(content));
+    await s.publishWithPreconditions(
+      'b',
+      'bind.bin',
+      tmp,
+      undefined,
+      undefined,
+      'c'.repeat(32) + '-2',
+    );
+    return path.join(root, 'b', 'bind.bin');
+  }
+
+  it('same size but different content: the mtime alone must invalidate the stored ETag', async () => {
+    const s = service(root, slowGate(0));
+    const full = await publishWithEtag(s, root, 'AAAAAAAAAA');
+    const st = await fs.stat(full);
+    // different bytes, SAME length; mtime moved on
+    await fs.writeFile(full, Buffer.from('BBBBBBBBBB'));
+    const later = new Date(st.mtimeMs + 5000);
+    await fs.utimes(full, later, later);
+    const etag = (await s.getObjectInfo('b', 'bind.bin')).etag;
+    expect(etag).not.toContain('-2');
+  });
+
+  it('different size but identical mtime: the size alone must invalidate the stored ETag', async () => {
+    const s = service(root, slowGate(0));
+    const full = await publishWithEtag(s, root, 'AAAAAAAAAA');
+    const st = await fs.stat(full);
+    await fs.writeFile(full, Buffer.from('a much longer replacement body'));
+    await fs.utimes(full, st.atime, st.mtime); // put the old mtime back
+    const etag = (await s.getObjectInfo('b', 'bind.bin')).etag;
+    expect(etag).not.toContain('-2');
+  });
+
   it('keeps a reported ETag stable across reads while the file is unchanged', async () => {
     const s = service(root, slowGate(0));
     await s.createBucket('b');
