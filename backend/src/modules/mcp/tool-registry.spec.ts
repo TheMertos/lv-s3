@@ -131,6 +131,27 @@ describe('ToolRegistry pipeline', () => {
     );
   });
 
+  it('an unknown or missing caller class fails closed: lists nothing and calls nothing', async () => {
+    const { reg, handler } = build();
+    for (const klass of [
+      'superuser',
+      undefined,
+      '',
+      '__proto__',
+      'ADMIN',
+    ] as unknown[]) {
+      const who = { id: 'x', klass } as unknown as {
+        id: string;
+        klass: 'admin';
+      };
+      expect(reg.list(who)).toEqual([]);
+      const r = await reg.call(who, 'read_thing', { a: 'x' });
+      expect(r.isError).toBe(true);
+      expect(r.error?.code).toBe('forbidden_class');
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it('an unknown tool is unknown_tool, not forbidden (no tool enumeration through errors)', async () => {
     const { reg } = build();
     expect((await reg.call(who('admin'), 'nope', {})).error?.code).toBe(

@@ -97,6 +97,16 @@ export type RegistryDeps = {
  * audit and metrics. The client never sees an exception message, a path or SQL; only a stable code, a fixed message
  * and a request id.
  */
+/** Fail closed: a caller class that is not one of the three known ones may call nothing. */
+function allows(caller: unknown, needed: McpClass): boolean {
+  if (
+    typeof caller !== 'string' ||
+    !Object.prototype.hasOwnProperty.call(RANK, caller)
+  )
+    return false;
+  return RANK[caller as McpClass] >= RANK[needed];
+}
+
 export class ToolRegistry {
   private readonly tools = new Map<string, ToolDef>();
   private readonly schemas = new Map<string, Record<string, unknown>>();
@@ -119,7 +129,7 @@ export class ToolRegistry {
 
   list(who: { klass: McpClass }): ToolListing[] {
     return [...this.tools.values()]
-      .filter((t) => RANK[who.klass] >= RANK[t.klass])
+      .filter((t) => allows(who.klass, t.klass))
       .map((t) => ({
         name: t.name,
         description: t.description,
@@ -171,7 +181,7 @@ export class ToolRegistry {
 
     const tool = this.tools.get(name);
     if (!tool) return finish('unknown', fail('unknown_tool', 'unknown tool'));
-    if (RANK[who.klass] < RANK[tool.klass]) {
+    if (!allows(who.klass, tool.klass)) {
       return finish(
         'denied',
         fail('forbidden_class', 'this token class may not call this tool'),
