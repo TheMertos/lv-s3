@@ -14,6 +14,8 @@ spec:
   template:
     metadata: { labels: { app: lvs3 } }
     spec:
+      # SHUTDOWN_NOTICE_MS (3 s) + SHUTDOWN_GRACE_MS (25 s) must fit: the kubelet sends SIGKILL after this many seconds.
+      terminationGracePeriodSeconds: 40
       containers:
         - name: lvs3
           image: themertos/lv-s3:0.1.5
@@ -31,6 +33,8 @@ spec:
             - { name: S3_THROTTLE_LIMIT, value: "60000" }
             - { name: S3_THROTTLE_TTL_MS, value: "60000" }
             - { name: TRUST_PROXY, value: "1" }
+            - { name: SHUTDOWN_GRACE_MS, value: "25000" }
+            - { name: SHUTDOWN_NOTICE_MS, value: "3000" }
             - { name: BROWSER_REDIRECT_URL, value: "https://admin-cdn.corenty.com" }
             - { name: CORS_ADMIN_ORIGIN, value: "https://admin-cdn.corenty.com" }
             - { name: CORS_S3_ORIGIN, value: "https://corenty.com,https://www.corenty.com,https://portal.corenty.com" }
@@ -38,6 +42,10 @@ spec:
             - { name: ADMIN_BOOTSTRAP_PASSWORD, valueFrom: { secretKeyRef: { name: lvs3-secrets, key: ADMIN_BOOTSTRAP_PASSWORD } } }
             - { name: JWT_ACCESS_SECRET, valueFrom: { secretKeyRef: { name: lvs3-secrets, key: JWT_ACCESS_SECRET } } }
             - { name: MASTER_ENCRYPTION_KEY, valueFrom: { secretKeyRef: { name: lvs3-secrets, key: MASTER_ENCRYPTION_KEY } } }
+          # TCP on purpose. 0.3.0 also answers GET /health/ready on the S3 port (503 while draining), but the rollback
+          # line is `kubectl set image` only: an HTTP probe would never pass on a rolled-back 0.2.0 pod (its S3 port
+          # answers 403 there) and the rollback would leave the service without a ready pod. Switch to the HTTP probe
+          # in the release AFTER the rollback target has this endpoint.
           readinessProbe: { tcpSocket: { port: s3 }, initialDelaySeconds: 5, periodSeconds: 10 }
           livenessProbe: { tcpSocket: { port: s3 }, initialDelaySeconds: 20, periodSeconds: 20 }
           resources:
