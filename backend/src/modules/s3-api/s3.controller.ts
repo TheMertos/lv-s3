@@ -592,6 +592,22 @@ export class S3Controller {
         .send(err('NoSuchBucket', 'The specified bucket does not exist'));
 
     if (method === 'POST' && has('delete')) {
+      // The middleware does not decide DeleteObjects (S3 authorises per key). A service account that is not
+      // even allowed to see this bucket gets the same 403 whether or not it exists (no existence oracle).
+      const meta = (req as S3AuthedRequest).s3AccessMeta;
+      if (meta && !meta.isAdmin && meta.serviceAccountId != null) {
+        const visible = await this.iam.canListBucket({
+          serviceAccountId: meta.serviceAccountId,
+          allowedBuckets: meta.allowedBuckets,
+          bucket,
+        });
+        if (!visible) {
+          return res
+            .status(403)
+            .type('application/xml')
+            .send(err('AccessDenied', 'Access Denied'));
+        }
+      }
       if (!(await this.storage.bucketExistsOnDisk(bucket))) return noBucket();
       return this.deleteObjects(req, res, bucket);
     }

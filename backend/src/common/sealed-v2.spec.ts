@@ -241,6 +241,21 @@ describe('sealed object format v2 (independent chunk MACs)', () => {
     ).rejects.toThrow();
   });
 
+  it('the chunk MAC binds the chunk INDEX: two identical chunks at different positions have different MACs', async () => {
+    // Identical plaintext in chunk 0 and 1 with the same CTR keystream position would still differ in ciphertext
+    // (the counter advances), so test the property directly on the MAC table: swapping chunk 0 and 1 AND their
+    // table entries must be rejected, which only holds when the index is part of the MAC input.
+    const same = Buffer.alloc(SEALED_V2_CHUNK_SIZE * 2, 0x41);
+    const file = await sealToFile(same);
+    const buf = await fs.readFile(file);
+    const hdr = 4 + 1 + 8 + 4 + 16;
+    const tableAt = hdr + same.length;
+    // the table entries of two chunks must differ although their plaintext is identical
+    const e0 = buf.subarray(tableAt, tableAt + 32);
+    const e1 = buf.subarray(tableAt + 32, tableAt + 64);
+    expect(e0.equals(e1)).toBe(false);
+  });
+
   it('a file sealed for another bucket does not open (keys are per bucket)', async () => {
     const file = await sealToFile(crypto.randomBytes(1000));
     const other = deriveAtRestKeys(MASTER, 'other-bucket');

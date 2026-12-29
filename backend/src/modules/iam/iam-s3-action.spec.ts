@@ -151,14 +151,16 @@ describe('mapS3RequestToIam', () => {
       ).toEqual({ action: 's3:ListBucket', bucket: 'b' });
     });
 
-    it('maps DeleteObjects (POST ?delete) to DeleteObject on the bucket (the per-key check happens in the handler)', () => {
+    it('DeleteObjects (POST ?delete) is NOT decided by the middleware: every key is authorised in the handler', () => {
+      // Real S3 evaluates s3:DeleteObject per key. A principal allowed to delete only team-a/* has no
+      // permission on the bucket resource itself and must still be able to run a bulk delete for its keys.
       expect(
         mapS3RequestToIam({
           method: 'POST',
           bucket: 'b',
           query: { delete: '' },
         }),
-      ).toEqual({ action: 's3:DeleteObject', bucket: 'b' });
+      ).toBeNull();
     });
 
     it('maps a bucket sub-resource such as ?acl or ?policy to ListBucket so a restricted account cannot probe other buckets', () => {

@@ -105,6 +105,15 @@ describe('parseDeleteRequest (DeleteObjects body)', () => {
     expect(() => parseDeleteRequest(big)).toThrow(DeleteXmlError);
   });
 
+  it('the parser itself enforces the 1 MiB limit (defence in depth behind the reader limit), measured in BYTES not characters', () => {
+    // 600,000 two-byte characters = 1.2 MB of UTF-8 but only 600,000 JS characters
+    const key = 'ü'.repeat(600_000);
+    const xml = `<Delete><Object><Key>${key}</Key></Object></Delete>`;
+    expect(xml.length).toBeLessThan(1024 * 1024);
+    expect(Buffer.byteLength(xml, 'utf8')).toBeGreaterThan(1024 * 1024);
+    expect(() => parseDeleteRequest(xml)).toThrow(/too large/);
+  });
+
   it('is linear: a deeply repeated structure does not blow up', () => {
     const t = Date.now();
     const xml = `<Delete>${'<Object><Key>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</Key></Object>'.repeat(1000)}</Delete>`;

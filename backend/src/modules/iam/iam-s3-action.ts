@@ -58,8 +58,10 @@ export function mapS3RequestToIam(input: {
       method === 'POST' &&
       Object.prototype.hasOwnProperty.call(query, 'delete')
     ) {
-      // DeleteObjects: the bucket-level gate needs s3:DeleteObject; every key is checked again in the handler.
-      return { action: 's3:DeleteObject', bucket };
+      // DeleteObjects: S3 evaluates s3:DeleteObject per KEY, never on the bucket resource. The handler authorises
+      // every key (a principal with no delete permission anywhere gets per-key AccessDenied), so the middleware
+      // must not reject a prefix-scoped principal here.
+      return null;
     }
     if (method === 'GET' || method === 'HEAD') {
       // ListObjects v1/v2, GetBucketLocation and every bucket sub-resource (?acl, ?policy, ...) read bucket
