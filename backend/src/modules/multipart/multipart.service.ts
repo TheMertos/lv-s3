@@ -338,6 +338,15 @@ export class MultipartService {
   }
 
   /**
+   * Ids of every upload that still has a row (any status), so staging directories of unknown uploads can be
+   * recognised as orphans.
+   */
+  async knownUploadIds(): Promise<Set<string>> {
+    const rows = await this.uploads.find({ select: { uploadId: true } });
+    return new Set(rows.map((r) => r.uploadId));
+  }
+
+  /**
    * Aborts stale in-progress uploads.
    */
   async abortOlderThan(days: number): Promise<number> {

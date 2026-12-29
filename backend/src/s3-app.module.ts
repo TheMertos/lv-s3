@@ -20,6 +20,7 @@ import {
 } from './modules/rate-limit/shared-counter-store';
 import { ThrottlerSharedStorage } from './modules/rate-limit/throttler-shared.storage';
 import { MalwareModule } from './modules/malware/malware.module';
+import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { MalwareModule } from './modules/malware/malware.module';
     }),
     StorageModule,
     MultipartModule,
+    MaintenanceModule,
     IamModule,
     TypeOrmModule.forFeature([ServiceAccountEntity, AdminUserEntity]),
   ],
