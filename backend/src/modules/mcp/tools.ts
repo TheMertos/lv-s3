@@ -12,6 +12,7 @@ import type { McpConfig } from './mcp-config';
 import type { ToolDef } from './tool-registry';
 import { readTools } from './tools-read';
 import { writeTools } from './tools-write';
+import { gatedTools } from './tools-gated';
 
 /** Everything a tool may touch. Tools receive these services and nothing else: no filesystem path, no SQL, no HTTP client. */
 export type ToolDeps = {
@@ -33,5 +34,5 @@ export type ToolDeps = {
 };
 
 export function buildAllTools(d: ToolDeps): ToolDef[] {
-  return [...readTools(d), ...writeTools(d)];
+  return [...readTools(d), ...writeTools(d), ...gatedTools(d)];
 }

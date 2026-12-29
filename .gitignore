@@ -96,3 +96,6 @@ docs/*
 
 # scratch data of the interop test server
 .interop/
+
+# mutation check backup (recovered with scripts/security/mutation-check.py --restore)
+.mutation-backup/

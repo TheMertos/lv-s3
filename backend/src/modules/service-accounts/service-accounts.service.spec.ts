@@ -81,4 +81,28 @@ describe('ServiceAccountsService', () => {
       );
     });
   });
+  describe('updateAllowedBuckets', () => {
+    it('stores the normalised allow-list as JSON and returns it', async () => {
+      const out = await service.updateAllowedBuckets(7, [' a ', 'b', 'a', '']);
+      expect(out).toEqual(['a', 'b']);
+      expect(repoUpdate).toHaveBeenCalledWith(
+        { id: 7 },
+        { allowedBuckets: JSON.stringify(['a', 'b']) },
+      );
+    });
+
+    it('is NotFound for an unknown id', async () => {
+      repoUpdate.mockResolvedValue({ affected: 0 });
+      await expect(
+        service.updateAllowedBuckets(999, ['a']),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('refuses to widen to "all buckets" (null): that is a different, explicit decision', async () => {
+      await expect(
+        service.updateAllowedBuckets(7, null as unknown as string[]),
+      ).rejects.toThrow();
+      expect(repoUpdate).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -72,6 +76,25 @@ export class ServiceAccountsService {
   async disable(id: number): Promise<void> {
     const res = await this.repo.update({ id }, { disabled: true });
     if (!res.affected) throw new NotFoundException('Service account not found');
+  }
+
+  /**
+   * Replaces the bucket allow-list of an account. A list is required: widening an account to "all buckets" (null) is
+   * a separate decision that is not available through this method.
+   * @returns the normalised list that was stored
+   * @throws NotFoundException when no such account exists
+   */
+  async updateAllowedBuckets(id: number, buckets: string[]): Promise<string[]> {
+    if (!Array.isArray(buckets)) {
+      throw new BadRequestException('allowedBuckets must be a list');
+    }
+    const normalized = this.normalizeAllowedBuckets(buckets) ?? [];
+    const res = await this.repo.update(
+      { id },
+      { allowedBuckets: JSON.stringify(normalized) },
+    );
+    if (!res.affected) throw new NotFoundException('Service account not found');
+    return normalized;
   }
 
   /**

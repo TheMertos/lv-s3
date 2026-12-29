@@ -135,18 +135,41 @@ describe('ApprovalService (real SQLite)', () => {
     await expect(svc.consume('tok1', a.id, payload())).resolves.toBeDefined();
   });
 
-  it('an unknown or malformed id is approval_invalid and costs no database write', async () => {
+  it('an unknown id is approval_invalid', async () => {
+    await expect(
+      svc.consume('tok1', 'a'.repeat(43), payload()),
+    ).rejects.toMatchObject({ code: 'approval_invalid' });
+  });
+
+  it('a malformed id is approval_invalid and the database is not even queried (no hash, no read)', async () => {
+    const repo = ds.getRepository(McpApprovalEntity);
+    const reads = jest.spyOn(repo, 'findOne');
+    const writes = jest.spyOn(repo, 'createQueryBuilder');
+    const s = new ApprovalService(repo, audit, {
+      ttlSec: 300,
+      maxPending: 3,
+      clock: () => now,
+    });
     for (const bad of [
       '',
       'x',
-      'a'.repeat(43),
       '../../etc',
+      'a'.repeat(42),
+      'a'.repeat(44),
       'a'.repeat(5000),
+      'a'.repeat(42) + '=',
     ]) {
-      await expect(svc.consume('tok1', bad, payload())).rejects.toMatchObject({
+      await expect(s.consume('tok1', bad, payload())).rejects.toMatchObject({
         code: 'approval_invalid',
       });
     }
+    await expect(
+      s.consume('tok1', undefined as unknown as string, payload()),
+    ).rejects.toMatchObject({ code: 'approval_invalid' });
+    expect(reads).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    reads.mockRestore();
+    writes.mockRestore();
   });
 
   it('caps pending approvals per token and counts only the unexpired ones', async () => {
