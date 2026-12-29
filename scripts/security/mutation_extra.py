@@ -34,3 +34,8 @@ MUTATIONS += [
     ('lockout: map unbounded', [('lockout', r"if \(this\.map\.size < max\) return;", 'if (true as boolean) return;')], HTTP),
     ('lockout: window never ends', [('lockout', r"if \(e\.lockedUntil > this\.clock\(\)\) return true;", 'if (true as boolean) return true;')], HTTP),
 ]
+
+REG = 'src/modules/mcp/tool-registry'
+MUTATIONS += [
+    ('registry: unknown caller class fails open', [('reg', r"if \(typeof caller !== 'string' \|\| !Object\.prototype\.hasOwnProperty\.call\(RANK, caller\)\) return false;", '')], REG),
+]
