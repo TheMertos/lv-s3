@@ -100,7 +100,8 @@ export function validateKey(key: unknown): string {
 
 /** Listing or delete prefix; may be empty. */
 export function validatePrefix(prefix: unknown): string {
-  if (typeof prefix !== 'string') throw new InputError('prefix must be a string');
+  if (typeof prefix !== 'string')
+    throw new InputError('prefix must be a string');
   checkPath(prefix, 'prefix', true);
   return prefix;
 }
@@ -115,7 +116,11 @@ export function safeText(
     throw new InputError(`text is longer than ${opts.max} characters`);
   }
   const probe = opts.multiline ? value.replace(/[\n\t]/g, '') : value;
-  if (CONTROL_RE.test(probe) || SPECIAL_RE.test(value) || hasLoneSurrogate(value)) {
+  if (
+    CONTROL_RE.test(probe) ||
+    SPECIAL_RE.test(value) ||
+    hasLoneSurrogate(value)
+  ) {
     throw new InputError('text contains a control or formatting character');
   }
   return value;

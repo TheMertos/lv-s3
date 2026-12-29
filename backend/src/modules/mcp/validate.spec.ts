@@ -78,7 +78,10 @@ describe('validateKey', () => {
     ['too long in bytes (multi-byte)', 'ü'.repeat(513)],
     ['reserved meta file', '.lv-s3-bucket.json'],
     ['reserved folder', '.lv-s3/multipart/x'],
-    ['reserved temp name', '.a.lv-s3-copy-0123456789abcdef0123456789abcdef.tmp'],
+    [
+      'reserved temp name',
+      '.a.lv-s3-copy-0123456789abcdef0123456789abcdef.tmp',
+    ],
     ['not a string', {} as unknown as string],
   ])('rejects %s', (_n, v) => {
     expect(() => validateKey(v)).toThrow(InputError);
@@ -101,10 +104,15 @@ describe('validatePrefix', () => {
     expect(validatePrefix('logs/')).toBe('logs/');
     expect(validatePrefix('logs/2026')).toBe('logs/2026');
   });
-  it.each(['/x', '../x', 'a/../b', 'a\u0000', 'a\nb', 'a\u202Eb', 'x'.repeat(1025)])(
-    'rejects %j',
-    (p) => expect(() => validatePrefix(p)).toThrow(InputError),
-  );
+  it.each([
+    '/x',
+    '../x',
+    'a/../b',
+    'a\u0000',
+    'a\nb',
+    'a\u202Eb',
+    'x'.repeat(1025),
+  ])('rejects %j', (p) => expect(() => validatePrefix(p)).toThrow(InputError));
 });
 
 describe('safeText (labels and free text)', () => {
@@ -114,7 +122,9 @@ describe('safeText (labels and free text)', () => {
   });
   it('rejects control characters, bidi marks and overlong text', () => {
     expect(() => safeText('a\nb', { max: 50 })).toThrow(InputError);
-    expect(() => safeText('a\u001bb', { max: 50, multiline: true })).toThrow(InputError);
+    expect(() => safeText('a\u001bb', { max: 50, multiline: true })).toThrow(
+      InputError,
+    );
     expect(() => safeText('a\u202Eb', { max: 50 })).toThrow(InputError);
     expect(() => safeText('x'.repeat(51), { max: 50 })).toThrow(InputError);
   });

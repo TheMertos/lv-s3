@@ -125,9 +125,9 @@ describe('parseMcpConfig', () => {
 
   it('rejects a wildcard in hosts or origins', () => {
     const env = { MCP_HTTP_PORT: '9100', MCP_TOKENS: `a:read:${T1}` };
-    expect(() =>
-      parseMcpConfig({ ...env, MCP_ALLOWED_HOSTS: '*' }),
-    ).toThrow(/wildcard/);
+    expect(() => parseMcpConfig({ ...env, MCP_ALLOWED_HOSTS: '*' })).toThrow(
+      /wildcard/,
+    );
     expect(() =>
       parseMcpConfig({ ...env, MCP_ALLOWED_ORIGINS: 'https://*.example' }),
     ).toThrow(/wildcard/);

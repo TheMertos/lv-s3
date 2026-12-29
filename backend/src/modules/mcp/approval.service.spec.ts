@@ -66,7 +66,10 @@ describe('ApprovalService (real SQLite)', () => {
 
   it('two approvals never share an id', async () => {
     const ids = new Set<string>();
-    for (let i = 0; i < 3; i++) ids.add((await svc.create('t', payload({ prefix: `p${i}/` }), summary)).id);
+    for (let i = 0; i < 3; i++)
+      ids.add(
+        (await svc.create('t', payload({ prefix: `p${i}/` }), summary)).id,
+      );
     expect(ids.size).toBe(3);
   });
 
@@ -110,7 +113,9 @@ describe('ApprovalService (real SQLite)', () => {
     ['an extra field', { visibility: 'public' }],
   ])('a change of %s invalidates the approval', async (_n, over) => {
     const a = await svc.create('tok1', payload(), summary);
-    await expect(svc.consume('tok1', a.id, payload(over))).rejects.toMatchObject({
+    await expect(
+      svc.consume('tok1', a.id, payload(over)),
+    ).rejects.toMatchObject({
       code: 'approval_mismatch',
     });
   });
@@ -131,7 +136,13 @@ describe('ApprovalService (real SQLite)', () => {
   });
 
   it('an unknown or malformed id is approval_invalid and costs no database write', async () => {
-    for (const bad of ['', 'x', 'a'.repeat(43), '../../etc', 'a'.repeat(5000)]) {
+    for (const bad of [
+      '',
+      'x',
+      'a'.repeat(43),
+      '../../etc',
+      'a'.repeat(5000),
+    ]) {
       await expect(svc.consume('tok1', bad, payload())).rejects.toMatchObject({
         code: 'approval_invalid',
       });
@@ -139,15 +150,20 @@ describe('ApprovalService (real SQLite)', () => {
   });
 
   it('caps pending approvals per token and counts only the unexpired ones', async () => {
-    for (let i = 0; i < 3; i++) await svc.create('tok1', payload({ prefix: `p${i}/` }), summary);
-    await expect(svc.create('tok1', payload({ prefix: 'p9/' }), summary)).rejects.toMatchObject({
+    for (let i = 0; i < 3; i++)
+      await svc.create('tok1', payload({ prefix: `p${i}/` }), summary);
+    await expect(
+      svc.create('tok1', payload({ prefix: 'p9/' }), summary),
+    ).rejects.toMatchObject({
       code: 'too_many_pending',
     });
     // another token is not affected
     await expect(svc.create('tok2', payload(), summary)).resolves.toBeDefined();
     // after expiry the slots are free again
     now += 300_001;
-    await expect(svc.create('tok1', payload({ prefix: 'p9/' }), summary)).resolves.toBeDefined();
+    await expect(
+      svc.create('tok1', payload({ prefix: 'p9/' }), summary),
+    ).resolves.toBeDefined();
   });
 
   it('purges expired rows whenever a new approval is created', async () => {

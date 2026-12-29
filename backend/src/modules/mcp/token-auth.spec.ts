@@ -32,7 +32,10 @@ describe('TokenAuthenticator', () => {
     ['empty', ''],
     ['no scheme', A],
     ['wrong scheme', `Basic ${A}`],
-    ['lowercase scheme is still a scheme but wrong token', `bearer ${A.slice(1)}x`],
+    [
+      'lowercase scheme is still a scheme but wrong token',
+      `bearer ${A.slice(1)}x`,
+    ],
     ['wrong token same length', `Bearer ${'q'.repeat(32)}`],
     ['prefix of a valid token', `Bearer ${A.slice(0, 31)}`],
     ['valid token plus suffix', `Bearer ${A}x`],
@@ -81,7 +84,11 @@ describe('TokenAuthenticator', () => {
       }).tokens,
     );
     expect(a.check(`Bearer ${A}`).ok).toBe(false);
-    expect(a.check(`Bearer ${C}`)).toEqual({ ok: true, id: 'new', klass: 'write' });
+    expect(a.check(`Bearer ${C}`)).toEqual({
+      ok: true,
+      id: 'new',
+      klass: 'write',
+    });
     expect(a.check(`Bearer ${B}`).ok).toBe(true);
   });
 

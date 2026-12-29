@@ -32,7 +32,9 @@ export async function readBounded(
   let total = 0;
   try {
     for await (const chunk of opened.stream) {
-      const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+      const b = Buffer.isBuffer(chunk)
+        ? chunk
+        : Buffer.from(chunk as Uint8Array);
       total += b.length;
       if (total > max) {
         opened.stream.destroy();

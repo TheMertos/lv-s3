@@ -17,5 +17,7 @@ export function canonicalJson(value: unknown): string {
 
 /** SHA-256 (hex) of the canonical payload an approval is bound to. */
 export function payloadHash(payload: unknown): string {
-  return createHash('sha256').update(canonicalJson(payload), 'utf8').digest('hex');
+  return createHash('sha256')
+    .update(canonicalJson(payload), 'utf8')
+    .digest('hex');
 }

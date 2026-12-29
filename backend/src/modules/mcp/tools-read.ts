@@ -16,30 +16,39 @@ import {
 } from './tool-helpers';
 import type { ToolDeps } from './tools';
 
-const bucketIn = z.string().max(63).transform((v, ctx) => {
-  try {
-    return validateBucket(v);
-  } catch (e) {
-    ctx.addIssue({ code: 'custom', message: (e as InputError).message });
-    return z.NEVER;
-  }
-});
-const keyIn = z.string().max(2048).transform((v, ctx) => {
-  try {
-    return validateKey(v);
-  } catch (e) {
-    ctx.addIssue({ code: 'custom', message: (e as InputError).message });
-    return z.NEVER;
-  }
-});
-const prefixIn = z.string().max(2048).transform((v, ctx) => {
-  try {
-    return validatePrefix(v);
-  } catch (e) {
-    ctx.addIssue({ code: 'custom', message: (e as InputError).message });
-    return z.NEVER;
-  }
-});
+const bucketIn = z
+  .string()
+  .max(63)
+  .transform((v, ctx) => {
+    try {
+      return validateBucket(v);
+    } catch (e) {
+      ctx.addIssue({ code: 'custom', message: (e as InputError).message });
+      return z.NEVER;
+    }
+  });
+const keyIn = z
+  .string()
+  .max(2048)
+  .transform((v, ctx) => {
+    try {
+      return validateKey(v);
+    } catch (e) {
+      ctx.addIssue({ code: 'custom', message: (e as InputError).message });
+      return z.NEVER;
+    }
+  });
+const prefixIn = z
+  .string()
+  .max(2048)
+  .transform((v, ctx) => {
+    try {
+      return validatePrefix(v);
+    } catch (e) {
+      ctx.addIssue({ code: 'custom', message: (e as InputError).message });
+      return z.NEVER;
+    }
+  });
 
 export const fields = { bucketIn, keyIn, prefixIn };
 
@@ -223,8 +232,7 @@ export function readTools(d: ToolDeps): ToolDef[] {
           size: info.size,
           lastModified: info.mtime.toISOString(),
           etag: info.etag,
-          contentType:
-            (meta as { contentType?: string }).contentType ?? null,
+          contentType: (meta as { contentType?: string }).contentType ?? null,
         });
       },
     },

@@ -11,6 +11,7 @@ import type { ApprovalService } from './approval.service';
 import type { McpConfig } from './mcp-config';
 import type { ToolDef } from './tool-registry';
 import { readTools } from './tools-read';
+import { writeTools } from './tools-write';
 
 /** Everything a tool may touch. Tools receive these services and nothing else: no filesystem path, no SQL, no HTTP client. */
 export type ToolDeps = {
@@ -32,5 +33,5 @@ export type ToolDeps = {
 };
 
 export function buildAllTools(d: ToolDeps): ToolDef[] {
-  return [...readTools(d)];
+  return [...readTools(d), ...writeTools(d)];
 }

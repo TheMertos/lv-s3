@@ -3,10 +3,22 @@
  * Label values come from fixed sets only: a tool name that is not registered, or an outcome outside the allow-list,
  * is folded into `other`, so a hostile client cannot create series. No token id, bucket or key is ever a label.
  */
-export const OUTCOMES = ['ok', 'denied', 'invalid', 'error', 'rate_limited', 'unknown'] as const;
+export const OUTCOMES = [
+  'ok',
+  'denied',
+  'invalid',
+  'error',
+  'rate_limited',
+  'unknown',
+] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
-export const APPROVAL_EVENTS = ['created', 'executed', 'rejected', 'expired'] as const;
+export const APPROVAL_EVENTS = [
+  'created',
+  'executed',
+  'rejected',
+  'expired',
+] as const;
 export type ApprovalEvent = (typeof APPROVAL_EVENTS)[number];
 
 export class McpMetrics {
@@ -24,7 +36,9 @@ export class McpMetrics {
 
   call(tool: string, outcome: Outcome | string): void {
     const t = this.tools.has(tool) ? tool : 'other';
-    const o = (OUTCOMES as readonly string[]).includes(outcome) ? outcome : 'unknown';
+    const o = (OUTCOMES as readonly string[]).includes(outcome)
+      ? outcome
+      : 'unknown';
     const k = `${t}|${o}`;
     this.calls.set(k, (this.calls.get(k) ?? 0) + 1);
     if (o === 'rate_limited') this.rateLimited++;
@@ -49,15 +63,23 @@ export class McpMetrics {
     out.push('# TYPE lvs3_mcp_calls_total counter');
     for (const [k, v] of [...this.calls.entries()].sort()) {
       const [tool, outcome] = k.split('|');
-      out.push(`lvs3_mcp_calls_total{tool="${tool}",outcome="${outcome}"} ${v}`);
+      out.push(
+        `lvs3_mcp_calls_total{tool="${tool}",outcome="${outcome}"} ${v}`,
+      );
     }
-    out.push('# HELP lvs3_mcp_auth_failures_total Rejected MCP authentications.');
+    out.push(
+      '# HELP lvs3_mcp_auth_failures_total Rejected MCP authentications.',
+    );
     out.push('# TYPE lvs3_mcp_auth_failures_total counter');
     out.push(`lvs3_mcp_auth_failures_total ${this.authFailures}`);
-    out.push('# HELP lvs3_mcp_lockouts_total MCP clients answered 429 by the failed-auth lockout.');
+    out.push(
+      '# HELP lvs3_mcp_lockouts_total MCP clients answered 429 by the failed-auth lockout.',
+    );
     out.push('# TYPE lvs3_mcp_lockouts_total counter');
     out.push(`lvs3_mcp_lockouts_total ${this.lockouts}`);
-    out.push('# HELP lvs3_mcp_rate_limited_total MCP calls refused by the per-token rate limit.');
+    out.push(
+      '# HELP lvs3_mcp_rate_limited_total MCP calls refused by the per-token rate limit.',
+    );
     out.push('# TYPE lvs3_mcp_rate_limited_total counter');
     out.push(`lvs3_mcp_rate_limited_total ${this.rateLimited}`);
     out.push('# HELP lvs3_mcp_approvals_total MCP approval events.');

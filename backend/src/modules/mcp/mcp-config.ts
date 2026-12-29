@@ -83,7 +83,9 @@ function boolOf(env: Env, name: string, def: boolean): boolean {
 
 function classOf(raw: string, where: string): McpClass {
   if (!(CLASSES as readonly string[]).includes(raw)) {
-    throw new McpConfigError(`${where}: class must be one of read, write, admin`);
+    throw new McpConfigError(
+      `${where}: class must be one of read, write, admin`,
+    );
   }
   return raw as McpClass;
 }
@@ -113,7 +115,9 @@ export function parseTokens(raw: string | undefined): McpToken[] {
     if (!entry) continue;
     const parts = entry.split(':');
     if (parts.length !== 3) {
-      throw new McpConfigError('MCP_TOKENS entries must look like id:class:token');
+      throw new McpConfigError(
+        'MCP_TOKENS entries must look like id:class:token',
+      );
     }
     const [id, klassRaw, token] = parts as [string, string, string];
     if (!ID_RE.test(id)) {
@@ -144,7 +148,13 @@ export function parseMcpConfig(env: Env = process.env): McpConfig {
   const limits: McpLimits = {
     approvalTtlSec: intIn(env, 'MCP_APPROVAL_TTL_SEC', 300, 10, 3600),
     presignMaxSec: intIn(env, 'MCP_PRESIGN_MAX_SEC', 3600, 1, 86400),
-    putMaxBytes: intIn(env, 'MCP_PUT_MAX_BYTES', 256 * 1024, 1, 4 * 1024 * 1024),
+    putMaxBytes: intIn(
+      env,
+      'MCP_PUT_MAX_BYTES',
+      256 * 1024,
+      1,
+      4 * 1024 * 1024,
+    ),
     textReadMaxBytes: intIn(
       env,
       'MCP_TEXT_READ_MAX_BYTES',
@@ -165,7 +175,13 @@ export function parseMcpConfig(env: Env = process.env): McpConfig {
     ratePerMin: intIn(env, 'MCP_RATE_LIMIT_PER_MIN', 120, 1, 6000),
     authFailLimit: intIn(env, 'MCP_AUTH_FAIL_LIMIT', 10, 1, 1000),
     authFailWindowSec: intIn(env, 'MCP_AUTH_FAIL_WINDOW_SEC', 300, 10, 86400),
-    bodyMaxBytes: intIn(env, 'MCP_BODY_MAX_BYTES', 1024 * 1024, 1024, 8 * 1024 * 1024),
+    bodyMaxBytes: intIn(
+      env,
+      'MCP_BODY_MAX_BYTES',
+      1024 * 1024,
+      1024,
+      8 * 1024 * 1024,
+    ),
     claimTtlSec: intIn(env, 'MCP_CLAIM_TTL_SEC', 600, 60, 3600),
   };
 

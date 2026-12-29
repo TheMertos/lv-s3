@@ -38,7 +38,11 @@ export type CallContext = {
   klass: McpClass;
   requestId: string;
   /** Adds fields (for example the bucket) to this call's audit entry. Never pass content or secrets. */
-  audit: (extra: { bucket?: string; resourceId?: string; [k: string]: unknown }) => void;
+  audit: (extra: {
+    bucket?: string;
+    resourceId?: string;
+    [k: string]: unknown;
+  }) => void;
 };
 
 export type ToolDef<I = any> = {
@@ -134,7 +138,10 @@ export class ToolRegistry {
     const started = now();
     const requestId = (this.deps.requestId ?? defaultRequestId)();
     const extra: Record<string, unknown> = {};
-    const finish = async (outcome: Outcome, res: ToolResult): Promise<ToolResult> => {
+    const finish = async (
+      outcome: Outcome,
+      res: ToolResult,
+    ): Promise<ToolResult> => {
       this.deps.metrics.call(name, outcome);
       await this.deps.audit.record({
         action: 'MCP_TOOL_CALL',
@@ -153,7 +160,11 @@ export class ToolRegistry {
       });
       return res;
     };
-    const fail = (code: ToolErrorCode, message: string, withId = false): ToolResult => ({
+    const fail = (
+      code: ToolErrorCode,
+      message: string,
+      withId = false,
+    ): ToolResult => ({
       isError: true,
       error: { code, message, ...(withId ? { requestId } : {}) },
     });
@@ -161,15 +172,27 @@ export class ToolRegistry {
     const tool = this.tools.get(name);
     if (!tool) return finish('unknown', fail('unknown_tool', 'unknown tool'));
     if (RANK[who.klass] < RANK[tool.klass]) {
-      return finish('denied', fail('forbidden_class', 'this token class may not call this tool'));
+      return finish(
+        'denied',
+        fail('forbidden_class', 'this token class may not call this tool'),
+      );
     }
     if (!this.deps.rate.allow(who.id)) {
-      return finish('rate_limited', fail('rate_limited', 'too many calls, slow down'));
+      return finish(
+        'rate_limited',
+        fail('rate_limited', 'too many calls, slow down'),
+      );
     }
     const parsed = tool.input.safeParse(args ?? undefined);
     if (!parsed.success) {
       // Field names are fixed by the schema, but the issue text can quote input: report only the paths.
-      const paths = [...new Set(parsed.error.issues.map((i) => i.path.map(String).join('.') || '(root)'))];
+      const paths = [
+        ...new Set(
+          parsed.error.issues.map(
+            (i) => i.path.map(String).join('.') || '(root)',
+          ),
+        ),
+      ];
       return finish(
         'invalid',
         fail('invalid_input', `invalid input: ${paths.slice(0, 5).join(', ')}`),
@@ -205,7 +228,10 @@ function defaultRequestId(): string {
 
 /** zod -> JSON Schema, with `additionalProperties: false` forced on every object so clients see the strict contract. */
 export function toStrictJsonSchema(schema: z.ZodType): Record<string, unknown> {
-  const json = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>;
+  const json = z.toJSONSchema(schema, {
+    io: 'input',
+    unrepresentable: 'any',
+  }) as Record<string, unknown>;
   const walk = (n: unknown): void => {
     if (Array.isArray(n)) return n.forEach(walk);
     if (n && typeof n === 'object') {

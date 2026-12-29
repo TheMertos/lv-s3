@@ -53,14 +53,18 @@ describe('McpApprovals migration', () => {
     await ds.query('CREATE TABLE service_accounts (id integer primary key)');
     await ds.runMigrations();
     expect(
-      await ds.query("SELECT name FROM sqlite_master WHERE name='service_accounts'"),
+      await ds.query(
+        "SELECT name FROM sqlite_master WHERE name='service_accounts'",
+      ),
     ).toHaveLength(1);
     await ds.undoLastMigration();
     expect(
       await ds.query("SELECT name FROM sqlite_master WHERE name LIKE 'mcp_%'"),
     ).toHaveLength(0);
     expect(
-      await ds.query("SELECT name FROM sqlite_master WHERE name='service_accounts'"),
+      await ds.query(
+        "SELECT name FROM sqlite_master WHERE name='service_accounts'",
+      ),
     ).toHaveLength(1);
   });
 

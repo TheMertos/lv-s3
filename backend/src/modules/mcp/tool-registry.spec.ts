@@ -3,14 +3,21 @@ import { ToolRegistry, type ToolDef, type CallContext } from './tool-registry';
 import { McpMetrics } from './mcp-metrics';
 import { RateLimiter } from './rate-limiter';
 
-type Audit = { action: string; actorName?: string | null; metadata?: Record<string, unknown>; resourceId?: string | null }[];
+type Audit = {
+  action: string;
+  actorName?: string | null;
+  metadata?: Record<string, unknown>;
+  resourceId?: string | null;
+}[];
 
-function build(opts: {
-  readOnly?: boolean;
-  ratePerMin?: number;
-  now?: () => number;
-  tools?: ToolDef[];
-} = {}) {
+function build(
+  opts: {
+    readOnly?: boolean;
+    ratePerMin?: number;
+    now?: () => number;
+    tools?: ToolDef[];
+  } = {},
+) {
   const audits: Audit = [];
   const metrics = new McpMetrics();
   let t = opts.now ? opts.now() : 0;
@@ -27,7 +34,9 @@ function build(opts: {
     clock,
     requestId: () => 'req-1',
   });
-  const handler = jest.fn(async (_ctx: CallContext, args: { a: string }) => ({ echoed: args.a }));
+  const handler = jest.fn(async (_ctx: CallContext, args: { a: string }) => ({
+    echoed: args.a,
+  }));
   const tools: ToolDef[] = opts.tools ?? [
     {
       name: 'read_thing',
@@ -60,7 +69,9 @@ function build(opts: {
       description: 'throws',
       input: z.object({}).strict(),
       handler: async () => {
-        throw new Error('ENOENT /data/storage/secret/file.txt SELECT * FROM audit_logs');
+        throw new Error(
+          'ENOENT /data/storage/secret/file.txt SELECT * FROM audit_logs',
+        );
       },
     },
   ];
@@ -73,7 +84,10 @@ const who = (klass: 'read' | 'write' | 'admin', id = 'tok') => ({ id, klass });
 describe('ToolRegistry pipeline', () => {
   it('lists only the tools the class may call', () => {
     const { reg } = build();
-    expect(reg.list(who('read')).map((t) => t.name)).toEqual(['read_thing', 'boom']);
+    expect(reg.list(who('read')).map((t) => t.name)).toEqual([
+      'read_thing',
+      'boom',
+    ]);
     expect(reg.list(who('write')).map((t) => t.name)).toEqual([
       'read_thing',
       'write_thing',
@@ -89,7 +103,10 @@ describe('ToolRegistry pipeline', () => {
 
   it('read-only mode removes every mutating tool from the registry (list and call)', async () => {
     const { reg, handler } = build({ readOnly: true });
-    expect(reg.list(who('admin')).map((t) => t.name)).toEqual(['read_thing', 'boom']);
+    expect(reg.list(who('admin')).map((t) => t.name)).toEqual([
+      'read_thing',
+      'boom',
+    ]);
     const r = await reg.call(who('admin'), 'write_thing', { a: 'x' });
     expect(r.isError).toBe(true);
     expect(r.error?.code).toBe('unknown_tool');
@@ -101,15 +118,27 @@ describe('ToolRegistry pipeline', () => {
     const r = await reg.call(who('read'), 'write_thing', { a: 'x' });
     expect(r.error?.code).toBe('forbidden_class');
     expect(handler).not.toHaveBeenCalled();
-    expect(audits.at(-1)).toMatchObject({ action: 'MCP_TOOL_CALL', actorName: 'tok' });
-    expect(audits.at(-1)!.metadata).toMatchObject({ tool: 'write_thing', outcome: 'denied' });
-    expect(metrics.render()).toContain('lvs3_mcp_calls_total{tool="write_thing",outcome="denied"} 1');
+    expect(audits.at(-1)).toMatchObject({
+      action: 'MCP_TOOL_CALL',
+      actorName: 'tok',
+    });
+    expect(audits.at(-1)!.metadata).toMatchObject({
+      tool: 'write_thing',
+      outcome: 'denied',
+    });
+    expect(metrics.render()).toContain(
+      'lvs3_mcp_calls_total{tool="write_thing",outcome="denied"} 1',
+    );
   });
 
   it('an unknown tool is unknown_tool, not forbidden (no tool enumeration through errors)', async () => {
     const { reg } = build();
-    expect((await reg.call(who('admin'), 'nope', {})).error?.code).toBe('unknown_tool');
-    expect((await reg.call(who('read'), 'admin_thing', {})).error?.code).toBe('forbidden_class');
+    expect((await reg.call(who('admin'), 'nope', {})).error?.code).toBe(
+      'unknown_tool',
+    );
+    expect((await reg.call(who('read'), 'admin_thing', {})).error?.code).toBe(
+      'forbidden_class',
+    );
   });
 
   it('rejects unknown properties, wrong types and oversized values with invalid_input, without echoing them', async () => {
@@ -136,13 +165,21 @@ describe('ToolRegistry pipeline', () => {
     expect(r.isError).toBeFalsy();
     expect(r.data).toEqual({ echoed: 'hi' });
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(handler.mock.calls[0]![0]).toMatchObject({ tokenId: 'tok', klass: 'read', requestId: 'req-1' });
+    expect(handler.mock.calls[0]![0]).toMatchObject({
+      tokenId: 'tok',
+      klass: 'read',
+      requestId: 'req-1',
+    });
   });
 
   it('maps an unexpected exception to internal_error with a request id and no detail', async () => {
     const { reg, audits } = build();
     const r = await reg.call(who('read'), 'boom', {});
-    expect(r.error).toEqual({ code: 'internal_error', message: 'internal error', requestId: 'req-1' });
+    expect(r.error).toEqual({
+      code: 'internal_error',
+      message: 'internal error',
+      requestId: 'req-1',
+    });
     const text = JSON.stringify(r);
     expect(text).not.toContain('ENOENT');
     expect(text).not.toContain('/data');
@@ -153,12 +190,15 @@ describe('ToolRegistry pipeline', () => {
 
   it('rate limits per token and answers rate_limited without reaching the handler', async () => {
     const { reg, handler, metrics } = build({ ratePerMin: 3 });
-    for (let i = 0; i < 3; i++) await reg.call(who('read', 'a'), 'read_thing', { a: 'x' });
+    for (let i = 0; i < 3; i++)
+      await reg.call(who('read', 'a'), 'read_thing', { a: 'x' });
     const r = await reg.call(who('read', 'a'), 'read_thing', { a: 'x' });
     expect(r.error?.code).toBe('rate_limited');
     expect(handler).toHaveBeenCalledTimes(3);
     // another token has its own budget
-    expect((await reg.call(who('read', 'b'), 'read_thing', { a: 'x' })).isError).toBeFalsy();
+    expect(
+      (await reg.call(who('read', 'b'), 'read_thing', { a: 'x' })).isError,
+    ).toBeFalsy();
     expect(metrics.render()).toContain('lvs3_mcp_rate_limited_total 1');
   });
 
@@ -166,9 +206,13 @@ describe('ToolRegistry pipeline', () => {
     const { reg, advance } = build({ ratePerMin: 2 });
     await reg.call(who('read'), 'read_thing', { a: 'x' });
     await reg.call(who('read'), 'read_thing', { a: 'x' });
-    expect((await reg.call(who('read'), 'read_thing', { a: 'x' })).error?.code).toBe('rate_limited');
+    expect(
+      (await reg.call(who('read'), 'read_thing', { a: 'x' })).error?.code,
+    ).toBe('rate_limited');
     advance(60_001);
-    expect((await reg.call(who('read'), 'read_thing', { a: 'x' })).isError).toBeFalsy();
+    expect(
+      (await reg.call(who('read'), 'read_thing', { a: 'x' })).isError,
+    ).toBeFalsy();
   });
 
   it('writes one audit entry per call with tool, token id, outcome, duration and request id, and no arguments', async () => {
@@ -177,7 +221,11 @@ describe('ToolRegistry pipeline', () => {
     expect(audits).toHaveLength(1);
     const e = audits[0]!;
     expect(e.action).toBe('MCP_TOOL_CALL');
-    expect(e.metadata).toMatchObject({ tool: 'read_thing', outcome: 'ok', requestId: 'req-1' });
+    expect(e.metadata).toMatchObject({
+      tool: 'read_thing',
+      outcome: 'ok',
+      requestId: 'req-1',
+    });
     expect(typeof e.metadata!.durationMs).toBe('number');
     expect(JSON.stringify(e)).not.toContain('SECRETARG1');
   });
@@ -219,13 +267,19 @@ describe('ToolRegistry pipeline', () => {
       ],
     });
     const r = await reg.call(who('read'), 't', {});
-    expect(r.error).toMatchObject({ code: 'too_large', message: 'object is larger than the limit' });
+    expect(r.error).toMatchObject({
+      code: 'too_large',
+      message: 'object is larger than the limit',
+    });
   });
 
   it('every tool exposes a strict JSON schema with additionalProperties false', () => {
     const { reg } = build();
     for (const t of reg.list(who('admin'))) {
-      expect((t.inputSchema as { additionalProperties?: boolean }).additionalProperties).toBe(false);
+      expect(
+        (t.inputSchema as { additionalProperties?: boolean })
+          .additionalProperties,
+      ).toBe(false);
       expect((t.inputSchema as { type?: string }).type).toBe('object');
     }
   });
