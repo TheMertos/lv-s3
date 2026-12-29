@@ -98,7 +98,7 @@ When `DATABASE_URL` is set, `DATABASE_PATH` is ignored.
 | `CORS_S3_ORIGIN` | `http://localhost:3000` | Allowed Origin for browser calls to the S3 API. |
 | `LIFECYCLE_RUNNER_ENABLED` | `true` | Background expiry of objects and stale multipart uploads. |
 | `LIFECYCLE_RUNNER_INTERVAL_MS` | `60000` | How often the runner ticks. |
-| `TRUST_PROXY` | unset | Set `1` (or hop count) behind a reverse proxy so client IP / lockout use `X-Forwarded-For`. |
+| `TRUST_PROXY` | unset | Set `1` (or the number of proxy hops, or a CIDR list) behind a reverse proxy so rate limiting, lockout and the access log use the client address Express derives from `X-Forwarded-For` (never the left-most entry a client can forge). |
 | `S3_PUBLISH_PORT` | `9000` | Host port mapped to S3. |
 | `ADMIN_PUBLISH_PORT` | `9001` | Host port mapped to admin UI + API. |
 | `LV_S3_IMAGE_TAG` | `latest` | Image tag for `lv-s3:…` in Compose. |
@@ -116,9 +116,16 @@ Compose already sets `STORAGE_ROOT`, `DATABASE_PATH`, `ADMIN_PORT`, `S3_PORT`, a
 | `TYPEORM_SYNC` | `true` in the backend example; **`false` in Docker** | Schema sync. Migrations always run on startup; leave sync off in production. |
 | `S3_ROOT_ACCESS_KEY` / `S3_ROOT_SECRET_KEY` | dev example only | SigV4 keys for local S3. **Forbidden when `NODE_ENV=production`.** Use admin S3 keys or service accounts. |
 | `ADMIN_SWAGGER` | off in production | Set `true` to mount Swagger on the admin app. |
-| `S3_SIGV4_MAX_SKEW_SEC` | `900` | Allowed clock skew for SigV4 timestamps. |
 | `S3_PRESIGN_MAX_EXPIRES_SEC` | `604800` | Max presigned URL lifetime (capped at 7 days). |
 | `S3_THROTTLE_LIMIT` / `S3_THROTTLE_TTL_MS` | `300` / `60000` | S3 API rate limit per IP. |
+| `S3_SIGV4_MAX_SKEW_SEC` (header-signed) | `900` | Clock skew allowed for **header-signed** requests. Presigned URLs are valid for their own `X-Amz-Expires` instead; a link dated more than this far in the future is still refused. |
+| `MIN_FREE_BYTES` | `268435456` (256 MiB) | `/health/ready` reports not ready below this much free space on the storage volume; `0` disables the check. |
+| `METRICS_TOKEN` | unset | Bearer token for `GET /metrics` on the admin port. Unset: only requests from the loopback address are served. |
+| `MAINTENANCE_ENABLED` | `true` | Housekeeping job (abort stale multipart uploads, remove stray temp files and orphan part directories). |
+| `MAINTENANCE_INTERVAL_MS` | `3600000` | How often it runs (minimum 60000). |
+| `MAINTENANCE_MULTIPART_MAX_AGE_DAYS` | `7` | Uploads older than this are aborted. |
+| `MAINTENANCE_STRAY_MAX_AGE_HOURS` | `24` | Temp files older than this are removed (minimum 1). |
+| `SHUTDOWN_GRACE_MS` / `SHUTDOWN_NOTICE_MS` | `25000` / `3000` | On SIGTERM: readiness fails, wait the notice time, let running transfers finish for at most the grace time, then exit. Keep `terminationGracePeriodSeconds` above their sum. |
 | `ADMIN_THROTTLE_LIMIT` / `ADMIN_THROTTLE_TTL_MS` | `120` / `60000` | Admin API rate limit per IP. |
 | `ADMIN_LOGIN_MAX_ATTEMPTS` | `5` | Failed logins before lockout. |
 | `ADMIN_LOGIN_LOCKOUT_MINUTES` | `15` | Lockout duration. |
@@ -209,13 +216,15 @@ s3 = boto3.client(
 
 ## Compatibility and limits
 
-LV S3 is a **single-instance** subset of Amazon S3. There is no clustering, erasure coding, versioning or CopyObject.
+LV S3 is a **single-instance** subset of Amazon S3: no clustering, erasure coding or versioning.
 
-**Supported:** ListBuckets, CreateBucket / DeleteBucket (empty only), HeadBucket, ListObjectsV2, GetObject / HeadObject (single `Range`, `ETag`, conditional requests, `response-*` overrides on signed requests), PutObject / DeleteObject (stores `Content-Type`, `Content-Disposition`, `Cache-Control`), presigned URLs, multipart (Initiate / UploadPart / Complete / Abort / ListParts), SigV4 (header + presigned). See [docs/object-serving.md](docs/object-serving.md).
+**Supported:** ListBuckets, CreateBucket / DeleteBucket (empty only), HeadBucket, GetBucketLocation, ListObjects (v1 and v2), GetObject / HeadObject (`Range` including several ranges as `multipart/byteranges`, `ETag`, conditional requests, `response-*` overrides on signed requests), PutObject (plain and `aws-chunked` / `STREAMING-*` including trailing checksums), CopyObject, DeleteObject, DeleteObjects (`Quiet`, per-key results), multipart (Initiate / UploadPart / UploadPartCopy / Complete / Abort / ListParts), conditional writes (`If-None-Match: *`, `If-Match`), presigned URLs up to 7 days, SigV4 (header and presigned). Upload integrity: `Content-MD5`, `x-amz-checksum-crc32|crc32c|sha1|sha256` and `x-amz-content-sha256` are verified (`BadDigest`). Stored and returned: `Content-Type`, `Content-Disposition`, `Cache-Control`, `Content-Encoding`, `Content-Language`, `Expires`, `x-amz-meta-*`. See [docs/object-serving.md](docs/object-serving.md).
 
-**Not supported:** virtual-hosted buckets (always path-style), CopyObject, versioning, tagging XML API, ACL XML API (use admin `publicRead`), POST form upload, S3 XML lifecycle (use admin REST `/lifecycle/{bucket}`), event notifications, multi-range `Range` (ignored, the whole object is returned), aws-chunked / `STREAMING-*` uploads (answered `501 NotImplemented`; send a plain body, e.g. `AWS_REQUEST_CHECKSUM_CALCULATION=when_required` for current AWS SDKs). Open gaps: [docs/ROADMAP.md](docs/ROADMAP.md).
+**Not supported** (answered `501 NotImplemented` where S3 would accept them): virtual-hosted buckets (always path-style), versioning, tagging, ACL and bucket policy APIs, object lock, replication, website hosting, POST form upload, S3 XML lifecycle (use admin REST `/lifecycle/{bucket}`), event notifications, SSE-C / SSE-KMS (use the per-bucket `encryptAtRest` flag), **Signature Version 2** (SigV4 only: with boto3 create the client with `Config(signature_version="s3v4")` to get working presigned URLs). The reasons are listed in [docs/ROADMAP.md](docs/ROADMAP.md); plans and tasks live in [`openspec/`](openspec/).
 
-PutObject and UploadPart stream to disk. `S3_MAX_SINGLE_PUT_BYTES` caps non-multipart uploads (default 100 MiB). Streaming requests may use `x-amz-content-sha256: UNSIGNED-PAYLOAD`.
+Limits: `S3_MAX_SINGLE_PUT_BYTES` caps a non-multipart upload (default 100 MiB, counted on the decoded size for `aws-chunked`); larger objects use multipart (parts 8 to 64 MiB, up to 10 000 parts). Keys are UTF-8, at most 1024 bytes, decoded once from the URL. A multi-range request is limited in range count and in the total bytes it may ask for.
+
+Operations: `GET /health` and `GET /health/ready` on the S3 port (no credentials; `ready` is `503` while the pod drains on SIGTERM or when free space is below `MIN_FREE_BYTES`), `GET /metrics` on the admin port (Prometheus text, `METRICS_TOKEN` bearer or loopback only), one JSON access line per request on stdout (no query string, no headers), `x-amz-request-id` on every answer, a maintenance job that aborts multipart uploads older than 7 days and removes stray temp files, and a graceful shutdown that lets running downloads and uploads finish.
 
 ## Releases
 

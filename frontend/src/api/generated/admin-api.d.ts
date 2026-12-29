@@ -324,6 +324,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/buckets/{name}/active-content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["BucketsController_setActiveContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/buckets/{name}/objects/download": {
         parameters: {
             query?: never;
@@ -650,10 +666,16 @@ export interface components {
             publicRead: boolean;
             /** @description Object bytes stored sealed on disk; immutable; public read is disallowed. */
             encryptAtRest: boolean;
+            /** @description HTML/SVG/XML objects are shown inline instead of as a download (per-bucket website switch). */
+            allowActiveContentInline: boolean;
         };
         BucketVisibilityDto: {
             /** @description true = anonymous object GET/HEAD by exact key; listing/writes still need SigV4 */
             publicRead: boolean;
+        };
+        BucketActiveContentDto: {
+            /** @description true = HTML/SVG/XML objects of this bucket are shown inline (static website hosting). false (default) = they are always a download with a sandbox CSP. */
+            allowInline: boolean;
         };
         ListObjectsQueryDto: {
             /** @description Prefix filter (folder path) */
@@ -697,6 +719,8 @@ export interface components {
             partSize?: number;
             /** @description File size in bytes */
             totalSize?: number;
+            /** @description Content-Type stored with the finished object (falls back to the key extension, then content detection) */
+            contentType?: string;
         };
         MultipartPartItemDto: {
             partNumber: number;
@@ -2678,6 +2702,92 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BucketVisibilityDto"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponseDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponseDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponseDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponseDto"];
+                };
+            };
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponseDto"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponseDto"];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponseDto"];
+                };
+            };
+        };
+    };
+    BucketsController_setActiveContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BucketActiveContentDto"];
             };
         };
         responses: {

@@ -304,6 +304,18 @@ export async function setBucketPublic(token: string, name: string, publicRead: b
 }
 
 /**
+ * Turns inline display of active content (HTML, SVG, XML) on or off for one bucket.
+ */
+export async function setBucketActiveContentInline(token: string, name: string, allowInline: boolean) {
+  const client = createAuthClient(token);
+  const result = await client.PUT('/buckets/{name}/active-content', {
+    params: { path: { name } },
+    body: { allowInline },
+  });
+  return unwrapData(result, 'Update failed');
+}
+
+/**
  * Reads lifecycle rules for a bucket.
  */
 export async function getBucketLifecycle(token: string, bucket: string) {

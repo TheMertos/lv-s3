@@ -55,6 +55,9 @@ export function BucketsPage() {
           <Text size="sm">
             <strong>Encrypted at rest:</strong> optional at bucket creation; public read cannot be enabled.
           </Text>
+          <Text size="sm">
+            <strong>Inline HTML/SVG:</strong> {t('buckets.inlineWarning')}
+          </Text>
         </Stack>
       </Alert>
 
@@ -74,7 +77,7 @@ export function BucketsPage() {
       />
 
       {bucketsLoading ? (
-        <TableSkeleton columns={4} />
+        <TableSkeleton columns={5} />
       ) : (
         <Table withTableBorder striped highlightOnHover>
           <Table.Thead>
@@ -82,13 +85,14 @@ export function BucketsPage() {
               <Table.Th>Bucket</Table.Th>
               <Table.Th>Encrypted at rest</Table.Th>
               <Table.Th>Public read (GET by URL only)</Table.Th>
+              <Table.Th>{t('buckets.inlineHeader')}</Table.Th>
               <Table.Th ta="right">Actions</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {buckets.length === 0 ? (
               <Table.Tr>
-                <Table.Td colSpan={4}>
+                <Table.Td colSpan={5}>
                   <Group justify="center" gap="xs" py="lg">
                     <Text c="dimmed">{t('buckets.noBuckets')}</Text>
                     <Button variant="subtle" size="compact-sm" onClick={() => setCreateBucketOpen(true)}>
@@ -138,6 +142,30 @@ export function BucketsPage() {
                       />
                       <Text size="xs" c="dimmed">
                         {b.publicRead ? t('buckets.publicOn') : t('buckets.publicOff')}
+                      </Text>
+                    </Group>
+                  </Table.Td>
+                  <Table.Td>
+                    <Group gap="sm">
+                      <Switch
+                        checked={b.allowActiveContentInline === true}
+                        disabled={busy}
+                        aria-label={t('buckets.inlineLabel')}
+                        onChange={async (e) => {
+                          const checked = e.currentTarget.checked;
+                          setError('');
+                          setMsg('');
+                          try {
+                            await admin.setBucketActiveContentInline(token, b.name, checked);
+                            await loadBuckets();
+                            setMsg(`Updated inline display for ${b.name}`);
+                          } catch (err) {
+                            setError(String((err as Error).message || 'Update failed'));
+                          }
+                        }}
+                      />
+                      <Text size="xs" c="dimmed">
+                        {b.allowActiveContentInline === true ? t('buckets.inlineOn') : t('buckets.inlineOff')}
                       </Text>
                     </Group>
                   </Table.Td>

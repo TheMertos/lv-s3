@@ -2641,6 +2641,117 @@
         ]
       }
     },
+    "/buckets/{name}/active-content": {
+      "put": {
+        "operationId": "BucketsController_setActiveContent",
+        "parameters": [
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BucketActiveContentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "buckets"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/buckets/{name}/objects/download": {
       "get": {
         "operationId": "BucketsController_download",
@@ -4091,12 +4202,17 @@
           "encryptAtRest": {
             "type": "boolean",
             "description": "Object bytes stored sealed on disk; immutable; public read is disallowed."
+          },
+          "allowActiveContentInline": {
+            "type": "boolean",
+            "description": "HTML/SVG/XML objects are shown inline instead of as a download (per-bucket website switch)."
           }
         },
         "required": [
           "name",
           "publicRead",
-          "encryptAtRest"
+          "encryptAtRest",
+          "allowActiveContentInline"
         ]
       },
       "BucketVisibilityDto": {
@@ -4109,6 +4225,18 @@
         },
         "required": [
           "publicRead"
+        ]
+      },
+      "BucketActiveContentDto": {
+        "type": "object",
+        "properties": {
+          "allowInline": {
+            "type": "boolean",
+            "description": "true = HTML/SVG/XML objects of this bucket are shown inline (static website hosting). false (default) = they are always a download with a sandbox CSP."
+          }
+        },
+        "required": [
+          "allowInline"
         ]
       },
       "ListObjectsQueryDto": {
@@ -4226,6 +4354,10 @@
           "totalSize": {
             "type": "number",
             "description": "File size in bytes"
+          },
+          "contentType": {
+            "type": "string",
+            "description": "Content-Type stored with the finished object (falls back to the key extension, then content detection)"
           }
         },
         "required": [

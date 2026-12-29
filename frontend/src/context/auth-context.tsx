@@ -1,7 +1,13 @@
 import { createContext, useContext, type ReactNode } from 'react';
 
 /** Admin bucket row shown in the console. */
-export type BucketRow = { name: string; publicRead: boolean; encryptAtRest: boolean };
+export type BucketRow = {
+  name: string;
+  publicRead: boolean;
+  encryptAtRest: boolean;
+  /** Absent when talking to an older API; treated as off. */
+  allowActiveContentInline?: boolean;
+};
 
 /** Auth and bucket/upload helpers exposed to the admin console. */
 export type AuthContextValue = {

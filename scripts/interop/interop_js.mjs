@@ -7,6 +7,7 @@ import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import https from 'node:https';
+import http from 'node:http';
 
 const endpoint = process.argv[2];
 const ca = process.argv[3] ? readFileSync(process.argv[3]) : undefined;
@@ -67,12 +68,17 @@ try {
 
   // presigned URL signed by the SDK itself (valid one day)
   const url = await getSignedUrl(client, new GetObjectCommand({ Bucket: B, Key: 'js/put.bin' }), { expiresIn: 86400 });
-  const res = await fetch(url, ca ? { dispatcher: undefined } : {}).catch((e) => ({ ok: false, status: String(e.cause?.code ?? e.message) }));
-  if (res.ok !== undefined && typeof res.arrayBuffer === 'function') {
-    check('presigned GET (SDK, 1 day)', Buffer.compare(Buffer.from(await res.arrayBuffer()), data) === 0);
-  } else {
-    check('presigned GET (SDK, 1 day)', false, String(res.status));
-  }
+  // plain GET of the presigned URL; honours the test CA (global fetch cannot take an https.Agent)
+  const fetched = await new Promise((resolve) => {
+    const lib = url.startsWith('https:') ? https : http;
+    const opts = url.startsWith('https:') && ca ? { ca } : {};
+    lib.get(url, opts, (r) => {
+      const chunks = [];
+      r.on('data', (c) => chunks.push(c));
+      r.on('end', () => resolve({ status: r.statusCode, body: Buffer.concat(chunks) }));
+    }).on('error', (e) => resolve({ status: String(e.code ?? e.message), body: Buffer.alloc(0) }));
+  });
+  check('presigned GET (SDK, 1 day)', fetched.status === 200 && Buffer.compare(fetched.body, data) === 0, String(fetched.status));
 } finally {
   for (const k of ['put.bin', 'CRC32.bin', 'CRC32C.bin', 'SHA1.bin', 'SHA256.bin', 'mp.bin', 'bad.bin']) {
     await client.send(new DeleteObjectCommand({ Bucket: B, Key: `js/${k}` })).catch(() => {});

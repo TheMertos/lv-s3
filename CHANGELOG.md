@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.3.0
+
+Why a minor version: new, user-visible behaviour (uploads from current SDKs, CopyObject, bulk delete, multi-range, long presigned URLs) without a breaking API change. **No database migration, and the object metadata sidecar keeps every 0.2.0 key**: a 0.2.0 image still runs on data written by 0.3.0 (rollback is `kubectl set image`). Objects sealed by 0.2.0 stay readable and new sealed objects are still written in the 0.2.0 format unless you opt in (see Changed).
+
+### Fixed
+- **Uploads from current SDKs.** `aws-chunked` / `STREAMING-*` bodies (the default of recent AWS CLI, boto3 and `@aws-sdk/client-s3` over TLS) are decoded, including signed chunks and trailing checksums; 0.2.0 answered `501`. Chunk and trailer signatures are verified, a tampered body is `SignatureDoesNotMatch` and nothing is stored.
+- **Presigned URLs lived 15 minutes at most**, whatever `X-Amz-Expires` said (the clock-skew window was applied to them). A presigned URL now lives for its signed `X-Amz-Expires` (up to `S3_PRESIGN_MAX_EXPIRES_SEC`, default 7 days). Header-signed requests keep the skew rule; a link dated in the future beyond the skew is still refused.
+- **Keys with spaces, `+`, `%`, `#` or non-ASCII characters** were stored under their percent-encoded names. Keys are decoded exactly once; `%2520` is the key text `%20`, `+` stays `+`, a malformed escape or invalid UTF-8 is `400 InvalidURI`, a key over 1024 bytes is `400 KeyTooLongError`.
+- **A truncated or corrupted upload could be stored.** `Content-MD5`, `x-amz-checksum-crc32|crc32c|sha1|sha256` and `x-amz-content-sha256` are verified (`BadDigest`, `InvalidDigest`, `XAmzContentSHA256Mismatch`); the object is published only after the digests match.
+- Multipart ETag is the S3 value `md5(md5 of the parts)-N` (also for one part); the part list of `CompleteMultipartUpload` must match the uploaded parts (`400`) and their ETags (`InvalidPart`), and ETags are accepted as every client writes them (literal quote, `&quot;`, `&#34;` as rclone sends).
+- A full disk answers a retryable `503 ServiceUnavailable` with `Retry-After` (no partial file, the previous object intact, no path in the message) instead of a 500.
+- Admin API: a non-numeric id (`DELETE /service-accounts/None`, or `1e3`, which used to delete account 1000) is `400`, an unknown id `404`; never a 500 with SQL text.
+- The rate limiter and the login lockout now use the client address Express derives from `TRUST_PROXY` (hop count) instead of the left-most `X-Forwarded-For` entry, which a client could forge.
+
+### Added
+- **CopyObject and UploadPartCopy** (`x-amz-copy-source`, `x-amz-copy-source-range`, `x-amz-metadata-directive` COPY/REPLACE, copy-source conditions). The caller needs read permission on the source.
+- **Object metadata** stored and returned on HEAD/GET: `x-amz-meta-*`, `Content-Encoding`, `Content-Language`, `Expires`, `Cache-Control`, `Content-Disposition`, checksums.
+- **ListObjects v1**, **DeleteObjects** (`POST ?delete`, `Quiet`, per-key results and per-key authorisation), **GetBucketLocation**.
+- **Multi-range requests** (`multipart/byteranges`; at most 100 ranges and at most twice the object size in total, otherwise the header is ignored like S3 does for abusive ranges).
+- **Seekable encrypt-at-rest format (opt-in, `AT_REST_FORMAT_VERSION=2`)**: a MAC per 64 KiB chunk, so a `Range` read of a sealed object costs the range, not the whole file. Default stays the 0.2.0 format: **a 0.2.0 image cannot read format 2**, so do not enable it while 0.2.0 is the rollback target. Format 1 objects stay readable forever (a ranged read of one still verifies and decrypts from the start, as in 0.2.0).
+- **Conditional writes**: `If-None-Match: *` and `If-Match` on PutObject, CopyObject and Complete (`412 PreconditionFailed`).
+- **Per-bucket switch `allowActiveContentInline`** for HTML/SVG served inline (default off; the sandbox rule is unchanged otherwise).
+- **Maintenance job** (`MAINTENANCE_ENABLED`, default on): aborts multipart uploads older than 7 days, removes stray temp files and orphan part directories (conservative: only our own temp names, only when old, never a user object).
+- **Graceful shutdown**: on SIGTERM readiness fails first, running downloads and uploads finish (up to `SHUTDOWN_GRACE_MS`, default 25 s), then the process exits. `terminationGracePeriodSeconds` is 40.
+- **Health on the S3 port** (`GET /health`, `/health/ready`, no credentials; `/health/ready` is `503` while draining or when free space is below `MIN_FREE_BYTES`, default 256 MiB). A bucket named `health` is unaffected.
+- **Structured access log** (one JSON line per request: method, path without query, status, bytes, duration, client address, request id) that never contains a query string, header, signature or secret; `x-amz-request-id` on every answer.
+- **`GET /metrics`** on the admin port in Prometheus text format (`METRICS_TOKEN` bearer, or loopback only when unset).
+- Error and listing responses carry `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
+- OpenSpec (`openspec/`) is the single place for roadmaps, plans and tasks; `docs/ROADMAP.md` is a pointer.
+
+### Changed
+- Sealed objects: nothing changes by default and nothing is migrated. Format 2 is opt-in (above).
+- Signature Version 2 presigned URLs stay refused (SigV4 only). boto3 users must create the client with `Config(signature_version="s3v4")` for presigned URLs.
+
+### Not planned
+Versioning, ACL/policy/tagging/lock/replication/website APIs (`501`), SSE-C/KMS, more than one replica, response compression (the reverse proxy's job), Docker Hub multi-arch publishing (owner decision pending). Reasons: `docs/ROADMAP.md`.
+
+### Known limitations
+- `Recreate` deployment on one volume: there is a short gap without an S3 endpoint while the pod is replaced (measured in the release notes of the deployment).
+- The HTTP readiness probe is not used in the manifest yet, because the rollback target (0.2.0) has no `/health/ready` on the S3 port; switch it in the release after this one.
+
 ## 0.2.0
 
 Why a minor version: new, user-visible behaviour (Range, ETag, headers, safer serving of HTML/SVG) without a breaking API or schema change. No database migration; 0.1.x images run on the same data.

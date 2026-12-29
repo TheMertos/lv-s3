@@ -54,6 +54,12 @@ export const enMessages = {
     encryptedNo: 'No',
     publicOn: 'On',
     publicOff: 'Off',
+    inlineHeader: 'Show HTML/SVG inline',
+    inlineLabel: 'Show HTML, SVG and XML inline in the browser',
+    inlineOn: 'On',
+    inlineOff: 'Off',
+    inlineWarning:
+      'Turn this on only for a bucket served from its own origin with no cookies or credentials: its HTML and SVG then run scripts on the S3 host.',
     deleteBucket: 'Delete bucket',
   },
   lifecycle: {
