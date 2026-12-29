@@ -94,7 +94,7 @@ MUTATIONS = [
     ('registry: class check removed', [('reg', r"if \(RANK\[who\.klass\] < RANK\[tool\.klass\]\)", 'if (false as boolean)')], REG),
     ('registry: rate limit removed', [('reg', r"if \(!this\.deps\.rate\.allow\(who\.id\)\)", 'if (false as boolean)')], REG),
     ('registry: read-only does not remove mutating tools', [('reg', r"if \(this\.deps\.readOnly && d\.mutating\) continue;", '')], REG),
-    ('registry: strict schema not enforced (parse result ignored)', [('reg', r"const parsed = tool\.input\.safeParse\(args \?\? undefined\);\s*if \(!parsed\.success\) \{", "const parsed = { success: true, data: args } as { success: true; data: never };\n    if (!parsed.success as boolean) {")], REG),
+    ('registry: strict schema not enforced (validation failure ignored, raw args passed on)', [('reg', r"if \(!parsed\.success\) \{", 'if (false as boolean && !parsed.success) {'), ('reg', r"const data = await tool\.handler\(ctx, parsed\.data\);", 'const data = await tool.handler(ctx, (parsed.success ? parsed.data : args) as never);')], REG),
     ('registry: list ignores the class', [('reg', r"\.filter\(\(t\) => RANK\[who\.klass\] >= RANK\[t\.klass\]\)", '')], REG),
     ('registry: internal error detail returned to the client', [('reg', r"return finish\('error', fail\('internal_error', 'internal error', true\)\);", "return finish('error', fail('internal_error', String(e), true));")], REG),
     ('registry: request arguments written to the audit row', [('reg', r"requestId,\s*\.\.\.extra,", 'requestId, args: JSON.stringify(args), ...extra,')], REG),
