@@ -4,6 +4,9 @@
 
 Why a minor version: new, user-visible behaviour (uploads from current SDKs, CopyObject, bulk delete, multi-range, long presigned URLs) without a breaking API change. **No database migration, and the object metadata sidecar keeps every 0.2.0 key**: a 0.2.0 image still runs on data written by 0.3.0 (rollback is `kubectl set image`). Objects sealed by 0.2.0 stay readable and new sealed objects are still written in the 0.2.0 format unless you opt in (see Changed).
 
+### Rolling back to 0.2.0
+Everything 0.3.0 wrote stays readable by 0.2.0 (rehearsed: plain, multipart, checksummed, copied, sealed format 1, public objects, stored headers; 0.2.0 can write again afterwards). One limitation: 0.2.0 never decoded object keys, so an object whose name has non-ASCII or reserved characters and was written by 0.3.0 is not addressable from its encoded URL under 0.2.0 (the file is not lost and is served again after rolling forward). Do not enable `AT_REST_FORMAT_VERSION=2` while 0.2.0 is the rollback target.
+
 ### Fixed
 - **Uploads from current SDKs.** `aws-chunked` / `STREAMING-*` bodies (the default of recent AWS CLI, boto3 and `@aws-sdk/client-s3` over TLS) are decoded, including signed chunks and trailing checksums; 0.2.0 answered `501`. Chunk and trailer signatures are verified, a tampered body is `SignatureDoesNotMatch` and nothing is stored.
 - **Presigned URLs lived 15 minutes at most**, whatever `X-Amz-Expires` said (the clock-skew window was applied to them). A presigned URL now lives for its signed `X-Amz-Expires` (up to `S3_PRESIGN_MAX_EXPIRES_SEC`, default 7 days). Header-signed requests keep the skew rule; a link dated in the future beyond the skew is still refused.

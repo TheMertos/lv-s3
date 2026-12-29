@@ -1,13 +1,13 @@
 # Tasks
 
 ## 1. Roadmap migration
-- [ ] 1.1 Rewrite `docs/ROADMAP.md` as a pointer to `openspec/` plus the not-planned list with reasons
-- [ ] 1.2 Version 0.3.0 in root, backend and frontend `package.json`; CHANGELOG, README, `docs/object-serving.md`, SECURITY.md notes
+- [x] 1.1 Rewrite `docs/ROADMAP.md` as a pointer to `openspec/` plus the not-planned list with reasons
+- [x] 1.2 Version 0.3.0 in root, backend and frontend `package.json`; CHANGELOG, README, `docs/object-serving.md`, SECURITY.md notes
 
 ## 2. Interop and browsers
-- [ ] 2.1 `scripts/interop/` scripts for aws-cli, boto3, JS SDK, rclone, curl
-- [ ] 2.2 Playwright script for Chromium and Firefox (own PIDs recorded, closed afterwards)
-- [ ] 2.3 Rollback rehearsal: 0.2.0 image on a copy of migrated data
+- [x] 2.1 `scripts/interop/` scripts for aws-cli, boto3, JS SDK, rclone, curl (results: see the release report)
+- [x] 2.2 Playwright script for Chromium and Firefox (own PIDs recorded, closed afterwards)
+- [x] 2.3 Rollback rehearsal: 0.2.0 build on the data written by 0.3.0 (`scripts/dev/rollback-rehearsal.sh`, evidence `release/rollback-rehearsal.txt`; one documented limitation: non-ASCII keys)
 
 ## 3. Release
 - [ ] 3.1 Push to main, run Jenkins `lv-s3-main`, record run and digest
