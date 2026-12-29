@@ -37,5 +37,5 @@ MUTATIONS += [
 
 REG = 'src/modules/mcp/tool-registry'
 MUTATIONS += [
-    ('registry: unknown caller class fails open', [('reg', r"if \(typeof caller !== 'string' \|\| !Object\.prototype\.hasOwnProperty\.call\(RANK, caller\)\) return false;", '')], REG),
+    ('registry: unknown caller class fails open', [('reg', r"if \(\s*typeof caller !== 'string' \|\|\s*!Object\.prototype\.hasOwnProperty\.call\(RANK, caller\)\s*\)\s*return false;", 'if (false as boolean) return false;'), ('reg', r"return RANK\[caller as McpClass\] >= RANK\[needed\];", 'return !(RANK[caller as McpClass] < RANK[needed]);')], REG),
 ]
