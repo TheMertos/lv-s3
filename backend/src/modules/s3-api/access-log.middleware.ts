@@ -1,6 +1,7 @@
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { metrics } from '../metrics/metrics.registry';
 
 export type AccessRecord = {
   method: string;
@@ -64,11 +65,20 @@ export class AccessLogMiddleware implements NestMiddleware {
 
     const started = process.hrtime.bigint();
     let done = false;
+    metrics.inFlightStart();
+    const inBytes = Number(req.headers['content-length']);
+    if (Number.isFinite(inBytes)) metrics.recordBytesIn(inBytes);
     const record = (aborted: boolean) => {
       if (done) return;
       done = true;
+      metrics.inFlightEnd();
       try {
         const len = Number(res.getHeader('content-length'));
+        metrics.recordRequest(
+          req.method,
+          res.statusCode,
+          Number.isFinite(len) ? len : 0,
+        );
         currentSink(
           formatAccessLine({
             method: req.method,

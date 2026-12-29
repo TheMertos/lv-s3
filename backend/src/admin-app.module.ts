@@ -1,3 +1,4 @@
+import { MetricsModule } from './modules/metrics/metrics.module';
 import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
@@ -54,6 +55,7 @@ import { MalwareModule } from './modules/malware/malware.module';
     BucketsModule,
     MultipartModule,
     LifecycleModule,
+    MetricsModule,
   ],
   controllers: [HealthController],
   providers: [HealthService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
