@@ -8,6 +8,7 @@
 - [ ] 1.5 e2e: key encoding (double encoding, plus, NFC/NFD, emoji, dot-dot, reserved, 1024/1025 bytes), signed and anonymous
 - [ ] 1.6 e2e: large object by multipart (single PUT above the limit refused with EntityTooLarge, multipart of 3 parts works), 10000 part bound
 - [ ] 1.7 e2e: graceful shutdown with an in-flight download and upload (child process), readiness flips
+- [ ] 1.9 e2e: admin routes with a non-numeric or unknown id answer 400/404, never 500 with SQL text (found by the interop helper: DELETE /service-accounts/None -> 500 'no such column: NaN')
 - [ ] 1.8 e2e: /health on S3 port, /metrics auth and counters, log lines contain no signature
 
 ## 2. Implementation

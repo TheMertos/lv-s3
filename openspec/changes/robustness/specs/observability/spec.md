@@ -44,3 +44,14 @@ S3 XML error and list responses SHALL carry `X-Content-Type-Options: nosniff` an
 #### Scenario: Error
 - **WHEN** a 404 NoSuchKey
 - **THEN** both headers are present
+
+### Requirement: Admin API refuses malformed identifiers with a client error
+Admin API routes that take a numeric identifier (service accounts, policies) MUST answer `400` with a message for a non-numeric id and `404` for an unknown one, and MUST NOT answer `500` or expose SQL text.
+
+#### Scenario: Non-numeric service account id
+- **WHEN** a client sends `DELETE /service-accounts/None`
+- **THEN** the response is 400 and the body contains no SQL error text
+
+#### Scenario: Unknown service account id
+- **WHEN** a client sends `DELETE /service-accounts/99999`
+- **THEN** the response is 404

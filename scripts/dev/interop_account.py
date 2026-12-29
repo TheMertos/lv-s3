@@ -43,7 +43,11 @@ if cmd == "create":
     fd = os.open(creds_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(f"export AWS_ACCESS_KEY_ID={ak}\nexport AWS_SECRET_ACCESS_KEY={sk}\n")
-    json.dump({"id": j.get("id")}, open(state_file, "w"))
+    # the create response does not reliably carry the numeric id: look the account up by its label
+    st, lst = call("GET", "/service-accounts", tok)
+    mine = [a for a in lst if a.get("label") == "interop-temp" and a.get("accessKey") == ak]
+    assert mine, "created account not found in the list"
+    json.dump({"id": mine[0]["id"]}, open(state_file, "w"))
     for name, public in (("interop-private", False), ("interop-public", True)):
         st, _ = call("POST", "/buckets", tok, {"name": name})
         assert st in (200, 201, 409), f"bucket {name} {st}"
@@ -53,8 +57,12 @@ if cmd == "create":
 elif cmd == "delete":
     tok = login()
     sid = json.load(open(state_file))["id"]
+    assert isinstance(sid, int), f"no numeric account id recorded ({sid!r})"
     st, _ = call("DELETE", f"/service-accounts/{sid}", tok)
     print("delete account:", st)
+    st, lst = call("GET", "/service-accounts", tok)
+    left = [a["label"] for a in lst if a.get("label") == "interop-temp"]
+    print("temporary accounts left:", len(left))
     for f in (creds_file, state_file):
         if os.path.exists(f):
             os.remove(f)
