@@ -11,6 +11,8 @@ import { S3AppModule } from './s3-app.module';
 import { StorageService } from './modules/storage/storage.service';
 import { s3CorsOptionsDelegate } from './modules/s3-api/s3-cors';
 import { runMigrations } from './migration-runner';
+import { ConnectionTracker } from './common/graceful-shutdown';
+import { runShutdown } from './common/shutdown-sequence';
 import { SpaNotFoundFilter } from './spa-not-found.filter';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 import {
@@ -37,6 +39,19 @@ function applyTrustProxy(app: NestExpressApplication): void {
     app.set('trust proxy', setting);
     logger.log(`trust proxy enabled: ${setting}`);
   }
+}
+
+/** Positive integer from the environment (milliseconds); `allowZero` for delays that may be disabled. */
+function positiveEnv(
+  name: string,
+  fallback: number,
+  allowZero = false,
+): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < (allowZero ? 0 : 1)) return fallback;
+  return n;
 }
 
 async function bootstrap() {
@@ -68,7 +83,6 @@ async function bootstrap() {
     new ExpressAdapter(expressApp),
   );
   applyTrustProxy(admin);
-  admin.enableShutdownHooks();
   admin.use(cookieParser());
   admin.use(
     helmet({
@@ -110,13 +124,16 @@ async function bootstrap() {
     );
   }
 
+  await admin.init();
+  const adminServer = admin.getHttpServer() as import('http').Server;
+  // installed before the first request so in-flight requests are counted during a shutdown
+  const adminTracker = new ConnectionTracker(adminServer);
   await admin.listen(adminPort, '0.0.0.0');
 
   const s3 = await NestFactory.create<NestExpressApplication>(S3AppModule, {
     bodyParser: false,
   });
   applyTrustProxy(s3);
-  s3.enableShutdownHooks();
   s3.use(
     helmet({
       contentSecurityPolicy: false,
@@ -130,7 +147,40 @@ async function bootstrap() {
       s3Origin.split(',').map((o) => o.trim()),
     ),
   );
+  await s3.init();
+  const s3Server = s3.getHttpServer() as import('http').Server;
+  const s3Tracker = new ConnectionTracker(s3Server);
   await s3.listen(s3Port, '0.0.0.0');
+
+  // SIGTERM (rolling restart) and SIGINT: fail readiness first, let running downloads/uploads finish, then close.
+  // Kubernetes sends SIGTERM and waits terminationGracePeriodSeconds before SIGKILL; keep SHUTDOWN_GRACE_MS below it.
+  const graceMs = positiveEnv('SHUTDOWN_GRACE_MS', 25_000);
+  const noticeMs = positiveEnv('SHUTDOWN_NOTICE_MS', 3_000, true);
+  const onSignal = (signal: string) => {
+    logger.log(`${signal} received`);
+    void runShutdown({
+      servers: [
+        { name: 's3', tracker: s3Tracker },
+        { name: 'admin', tracker: adminTracker },
+      ],
+      noticeDelayMs: noticeMs,
+      graceMs,
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      closeApps: async () => {
+        await s3.close();
+        await admin.close();
+      },
+      log: (m) => logger.log(m),
+    }).then(
+      () => process.exit(0),
+      (e) => {
+        logger.error(String(e));
+        process.exit(1);
+      },
+    );
+  };
+  process.once('SIGTERM', () => onSignal('SIGTERM'));
+  process.once('SIGINT', () => onSignal('SIGINT'));
 
   logger.log(`Admin + UI 0.0.0.0:${adminPort}`);
   logger.log(`S3 API 0.0.0.0:${s3Port}`);

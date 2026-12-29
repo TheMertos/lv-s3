@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { StorageService } from '../storage/storage.service';
+import { isDraining } from '../../common/draining';
 
 type ReadinessCheck = { ok: boolean; error?: string };
 
@@ -23,12 +24,16 @@ export class HealthService {
    */
   async readiness(): Promise<{
     ok: boolean;
+    draining?: boolean;
     checks: { database: ReadinessCheck; storage: ReadinessCheck };
   }> {
     const database = await this.checkDatabase();
     const storage = await this.checkStorage();
+    const draining = isDraining();
     return {
-      ok: database.ok && storage.ok,
+      // Not ready while shutting down even if everything is healthy: traffic must stop first.
+      ok: database.ok && storage.ok && !draining,
+      ...(draining ? { draining: true } : {}),
       checks: { database, storage },
     };
   }

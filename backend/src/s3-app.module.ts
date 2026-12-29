@@ -21,6 +21,9 @@ import {
 import { ThrottlerSharedStorage } from './modules/rate-limit/throttler-shared.storage';
 import { MalwareModule } from './modules/malware/malware.module';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module';
+import { S3HealthMiddleware } from './modules/health/s3-health.middleware';
+import { HealthService } from './modules/health/health.service';
+import { S3HardeningMiddleware } from './modules/s3-api/s3-hardening.middleware';
 
 @Module({
   imports: [
@@ -52,12 +55,20 @@ import { MaintenanceModule } from './modules/maintenance/maintenance.module';
   providers: [
     SigV4Middleware,
     BrowserRedirectMiddleware,
+    S3HardeningMiddleware,
+    S3HealthMiddleware,
+    HealthService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_FILTER, useClass: S3ExceptionFilter },
   ],
 })
 export class S3AppModule implements NestModule {
   configure(c: MiddlewareConsumer) {
-    c.apply(BrowserRedirectMiddleware, SigV4Middleware).forRoutes(S3Controller);
+    c.apply(
+      S3HardeningMiddleware,
+      S3HealthMiddleware,
+      BrowserRedirectMiddleware,
+      SigV4Middleware,
+    ).forRoutes(S3Controller);
   }
 }
