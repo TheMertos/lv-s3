@@ -425,27 +425,47 @@ export class StorageService {
     );
   }
 
+  /**
+   * Maps (bucket, key) to a path below `<root>/<bucket>`. This is the only guard between a client-controlled
+   * key and the filesystem, so it is explicit instead of "normalise and hope":
+   * - the bucket must be a valid bucket name (never a path);
+   * - every key segment must be non-empty and must not be `.` or `..` (no collapsing, no escaping);
+   * - NUL and backslash are refused;
+   * - the reserved folder and the bucket meta file are not addressable as objects.
+   * The result is verified to stay inside the bucket directory (not just inside the storage root).
+   */
   resolveSafe(bucket: string, key: string = ''): string {
     const root = this.getRoot();
     if (!StorageService.BUCKET_NAME_RE.test(bucket)) {
       throw new Error('Invalid bucket name');
     }
-    const safeKey = key
-      .replace(/^\/+/, '')
-      .split('/')
-      .filter(Boolean)
-      .join(path.sep);
-    const keyS3 = safeKey.split(path.sep).join('/');
-    if (keyS3 === BUCKET_META_FILENAME || keyS3.startsWith('.lv-s3/')) {
+    const bucketDir = path.join(root, bucket);
+    // A leading slash is tolerated (callers pass keys with or without it); the rest must be exact.
+    const rel = key.replace(/^\/+/, '');
+    if (rel === '') return bucketDir;
+    if (rel.includes('\u0000') || rel.includes('\\')) {
+      throw new Error('Invalid character in key');
+    }
+    const segments = rel.split('/');
+    // A trailing slash (folder marker) is the only place an empty segment is allowed.
+    const last = segments.length - 1;
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (seg === '' && i === last && last > 0) continue;
+      if (seg === '' || seg === '.' || seg === '..') {
+        throw new Error('Invalid key segment');
+      }
+    }
+    if (
+      rel === BUCKET_META_FILENAME ||
+      rel.startsWith('.lv-s3/') ||
+      rel === '.lv-s3'
+    ) {
       throw new Error('Reserved key');
     }
-    const full = path.normalize(path.join(root, bucket, safeKey));
-    const rootNorm = path.normalize(root + path.sep);
-    if (
-      !full.startsWith(rootNorm) &&
-      full !== path.normalize(path.join(root, bucket))
-    ) {
-      throw new Error('Path escapes storage root');
+    const full = path.join(bucketDir, ...segments.filter((s) => s !== ''));
+    if (full !== bucketDir && !full.startsWith(bucketDir + path.sep)) {
+      throw new Error('Path escapes bucket');
     }
     return full;
   }

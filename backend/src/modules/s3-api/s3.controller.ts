@@ -41,6 +41,7 @@ import {
   type WritePreconditions,
 } from '../storage/storage.service';
 import { InvalidPartError } from '../multipart/multipart.service';
+import { InvalidKeyError, parseS3Path } from '../../common/s3-path';
 import {
   createUploadPipeline,
   toIntegrityError,
@@ -66,9 +67,26 @@ export class S3Controller {
 
   @All('*')
   async handle(@Req() req: Request, @Res() res: Response) {
-    const pathname = (req.path || '/').replace(/^\//, '');
-    const segments = pathname.split('/').filter(Boolean);
     const method = req.method;
+    // Decode the path exactly once (Express leaves req.path percent-encoded). A bad key is the client's error.
+    let parsed: ReturnType<typeof parseS3Path>;
+    try {
+      parsed = parseS3Path(req.path || '/');
+    } catch (e) {
+      if (e instanceof InvalidKeyError) {
+        return res
+          .status(400)
+          .type('application/xml')
+          .send(err(e.code, e.message));
+      }
+      throw e;
+    }
+    // Path of the request as segments: [] for '/', [bucket] for a bucket, [bucket, ...key parts] for an object.
+    const segments: string[] = parsed.bucket
+      ? parsed.key === ''
+        ? [parsed.bucket]
+        : [parsed.bucket, ...parsed.key.split('/')]
+      : [];
 
     if (segments.length === 0) {
       if (method === 'GET') {
@@ -101,7 +119,7 @@ export class S3Controller {
     }
 
     const bucket = segments[0];
-    const key = segments.slice(1).join('/');
+    const key = parsed.key;
 
     if (segments.length === 1) {
       if (method === 'HEAD') {
@@ -236,7 +254,17 @@ export class S3Controller {
       return res.status(200).end();
     }
     if (method === 'DELETE') {
-      await this.storage.deleteObject(bucket, key);
+      try {
+        await this.storage.deleteObject(bucket, key);
+      } catch (e) {
+        if (isKeyGuardError(e)) {
+          return res
+            .status(400)
+            .type('application/xml')
+            .send(err('InvalidArgument', 'The specified key is not allowed'));
+        }
+        throw e;
+      }
       return res.status(204).end();
     }
     return res.status(405).end();
@@ -583,6 +611,16 @@ export class S3Controller {
   }
 }
 
+/** Errors thrown by StorageService.resolveSafe for keys that must never reach the filesystem. */
+function isKeyGuardError(e: unknown): boolean {
+  return (
+    e instanceof Error &&
+    /^(Invalid key segment|Reserved key|Invalid character in key|Path escapes bucket|Invalid bucket name)$/.test(
+      e.message,
+    )
+  );
+}
+
 /** Signing context of a verified header signature, for chunk-signature chaining. */
 function signingOf(req: Request): SigningContext | undefined {
   return (req as S3AuthedRequest).s3Signing;
@@ -603,6 +641,12 @@ function preconditionsOf(req: Request): WritePreconditions | undefined {
  * that are not upload errors (the caller rethrows them).
  */
 function mapUploadError(res: Response, e: unknown): Response | undefined {
+  if (isKeyGuardError(e)) {
+    return res
+      .status(400)
+      .type('application/xml')
+      .send(err('InvalidArgument', 'The specified key is not allowed'));
+  }
   if (e instanceof MalwareDetectedError) {
     return res
       .status(403)

@@ -1,5 +1,5 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -12,6 +12,7 @@ import { AdminUserEntity } from './entities/admin-user.entity';
 import { SigV4Middleware } from './modules/s3-api/sigv4.middleware';
 import { BrowserRedirectMiddleware } from './modules/s3-api/browser-redirect.middleware';
 import { S3Controller } from './modules/s3-api/s3.controller';
+import { S3ExceptionFilter } from './modules/s3-api/s3-exception.filter';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module';
 import {
   SHARED_COUNTER_STORE,
@@ -50,6 +51,7 @@ import { MalwareModule } from './modules/malware/malware.module';
     SigV4Middleware,
     BrowserRedirectMiddleware,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_FILTER, useClass: S3ExceptionFilter },
   ],
 })
 export class S3AppModule implements NestModule {

@@ -4,6 +4,7 @@ import type {
 } from '@nestjs/common/interfaces/external/cors-options.interface';
 import type { Request } from 'express';
 import type { StorageService } from '../storage/storage.service';
+import { parseS3Path } from '../../common/s3-path';
 
 /** Response headers browsers may read from cross-origin object responses. */
 export const S3_EXPOSED_HEADERS = [
@@ -40,7 +41,10 @@ export function s3CorsOptionsDelegate(
             ? String(req.headers['access-control-request-method'] ?? '')
             : req.method
         ).toUpperCase();
-        const segments = (req.path || '/').split('/').filter(Boolean);
+        const parsed = parseS3Path(req.path || '/');
+        const segments = parsed.bucket
+          ? [parsed.bucket, ...(parsed.key === '' ? [] : parsed.key.split('/'))]
+          : [];
         if (
           segments.length >= 2 &&
           (method === 'GET' || method === 'HEAD') &&

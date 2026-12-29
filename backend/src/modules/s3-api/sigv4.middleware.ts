@@ -17,6 +17,7 @@ import {
   checkPresignDate,
   parseAmzDate,
 } from '../../common/sigv4-time';
+import { InvalidKeyError, parseS3Path } from '../../common/s3-path';
 import { IamPolicyService } from '../iam/iam-policy.service';
 import { mapS3RequestToIam } from '../iam/iam-s3-action';
 import { StorageService } from '../storage/storage.service';
@@ -49,8 +50,21 @@ export class SigV4Middleware implements NestMiddleware {
   async use(req: Request, res: Response, next: NextFunction) {
     const host = req.headers.host || 'localhost';
     const url = new URL(req.url || '/', `http://${host}`);
-    const pathname = url.pathname.replace(/^\//, '');
-    const segments = pathname.split('/').filter(Boolean);
+    // One interpretation of the path for authentication, IAM and the handler (see common/s3-path.ts).
+    let parsed: ReturnType<typeof parseS3Path>;
+    try {
+      parsed = parseS3Path(url.pathname);
+    } catch (e) {
+      if (e instanceof InvalidKeyError) {
+        return xmlError(res, 400, e.code, e.message);
+      }
+      throw e;
+    }
+    const segments: string[] = parsed.bucket
+      ? parsed.key === ''
+        ? [parsed.bucket]
+        : [parsed.bucket, ...parsed.key.split('/')]
+      : [];
     const method = req.method;
 
     const auth = req.headers.authorization || '';
@@ -399,10 +413,18 @@ export class SigV4Middleware implements NestMiddleware {
 
     const host = req.headers.host || 'localhost';
     const url = new URL(req.url || '/', `http://${host}`);
-    const pathname = url.pathname.replace(/^\//, '');
-    const segments = pathname.split('/').filter(Boolean);
-    const pathBucket = bucket ?? segments[0];
-    const key = segments.length > 1 ? segments.slice(1).join('/') : undefined;
+    let parsed: ReturnType<typeof parseS3Path>;
+    try {
+      parsed = parseS3Path(url.pathname);
+    } catch (e) {
+      if (e instanceof InvalidKeyError) {
+        xmlError(res, 400, e.code, e.message);
+        return false;
+      }
+      throw e;
+    }
+    const pathBucket = bucket ?? parsed.bucket;
+    const key = parsed.key === '' ? undefined : parsed.key;
 
     const mapped = mapS3RequestToIam({
       method: req.method,

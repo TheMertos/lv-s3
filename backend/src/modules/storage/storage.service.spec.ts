@@ -304,10 +304,14 @@ describe('StorageService.resolveSafe', () => {
     await fs.rm(tmpRoot, { recursive: true, force: true });
   });
 
-  it('rejects path traversal escaping bucket root', () => {
+  it('rejects path traversal escaping the bucket directory (the old check only looked at the storage root)', () => {
     expect(() =>
       service.resolveSafe('my-bucket', '../../outside/secret'),
-    ).toThrow(/escapes storage root/);
+    ).toThrow(/Invalid key segment/);
+    // This one stayed inside the storage root, so the 0.2.0 guard let it reach ANOTHER bucket.
+    expect(() =>
+      service.resolveSafe('my-bucket', '../other-bucket/secret'),
+    ).toThrow(/Invalid key segment/);
   });
 
   it('rejects reserved metadata key', () => {
