@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs inside the dev container from /work/backend after `npm run build`: real main process, real HTTP listener, official SDK client.
+set -eu
+D=$(mktemp -d); mkdir -p $D/s
+export DATABASE_PATH=$D/db.sqlite STORAGE_ROOT=$D/s TYPEORM_SYNC=true NODE_ENV=test S3_PORT=19000 ADMIN_PORT=19001 \
+ JWT_ACCESS_SECRET=smoke-access-secret-min-32-characters! MASTER_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+ ADMIN_BOOTSTRAP_USERNAME=admin ADMIN_BOOTSTRAP_PASSWORD=SmokeHarnessPassw0rd!Long MIN_FREE_BYTES=0 \
+ MCP_HTTP_PORT=19100 MCP_TOKENS="ro:read:SmokeReadToken_0123456789abcdefghijkl;ops:admin:SmokeAdminToken_0123456789abcdefghijk"
+node dist/main.js >$D/log 2>&1 & PID=$!
+trap 'kill $PID 2>/dev/null; wait $PID 2>/dev/null; rm -rf $D' EXIT
+for i in $(seq 1 40); do grep -q "MCP HTTP" $D/log 2>/dev/null && break; sleep 0.5; done
+grep "MCP HTTP" $D/log || { cat $D/log; exit 1; }
+cp /work/scripts/dev/mcp-sdk-client.mjs ./.smoke-client.mjs; node ./.smoke-client.mjs; rm -f ./.smoke-client.mjs
+echo "--- anonymous / wrong token / bad host"
+curl -s -o /dev/null -w "no token: %{http_code}\n" -X POST localhost:19100/mcp -H 'Content-Type: application/json' -d '{}'
+curl -s -o /dev/null -w "bad host: %{http_code}\n" -X POST 127.0.0.1:19100/mcp -H 'Host: evil.example' -H 'Authorization: Bearer SmokeReadToken_0123456789abcdefghijkl' -H 'Content-Type: application/json' -d '{}'
+curl -s -o /dev/null -w "S3 port /mcp: %{http_code}\n" -X POST 127.0.0.1:19000/mcp -H 'Content-Type: application/json' -d '{}'
+if grep -aE "SmokeReadToken|SmokeAdminToken" $D/log; then echo "TOKEN IN LOG"; exit 1; else echo "no token in process log"; fi
+kill -TERM $PID; wait $PID; echo "exit after SIGTERM: $?"
