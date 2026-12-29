@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+
 /**
  * Runtime configuration of the MCP server. Parsed once from the environment, validated strictly, and never
  * echoed: an error names the setting and the rule, never the value (a token must not reach a log or an exit message).
@@ -144,6 +146,30 @@ export function parseTokens(raw: string | undefined): McpToken[] {
   return out;
 }
 
+/**
+ * Token source: `MCP_TOKENS` (inline) or `MCP_TOKENS_FILE` (one `id:class:token` per line, `#` comments and blank lines
+ * allowed; a mounted Secret). A file can be changed while the process runs (see token-reload.ts); never both.
+ */
+export function loadTokens(env: Env): McpToken[] {
+  const file = env.MCP_TOKENS_FILE?.trim();
+  if (file && env.MCP_TOKENS?.trim()) {
+    throw new McpConfigError('set only one of MCP_TOKENS and MCP_TOKENS_FILE');
+  }
+  if (!file) return parseTokens(env.MCP_TOKENS);
+  let text: string;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    throw new McpConfigError('MCP_TOKENS_FILE cannot be read');
+  }
+  const joined = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l !== '' && !l.startsWith('#'))
+    .join(';');
+  return parseTokens(joined);
+}
+
 export function parseMcpConfig(env: Env = process.env): McpConfig {
   const limits: McpLimits = {
     approvalTtlSec: intIn(env, 'MCP_APPROVAL_TTL_SEC', 300, 10, 3600),
@@ -200,13 +226,13 @@ export function parseMcpConfig(env: Env = process.env): McpConfig {
   const publicS3Url = publicS3UrlRaw ? publicS3UrlRaw.replace(/\/$/, '') : null;
 
   const portRaw = env.MCP_HTTP_PORT;
-  const tokens = parseTokens(env.MCP_TOKENS);
+  const tokens = loadTokens(env);
   let http: McpHttpConfig | null = null;
   if (portRaw !== undefined && portRaw !== '') {
     const port = intIn(env, 'MCP_HTTP_PORT', 0, 1, 65535);
     if (tokens.length === 0) {
       throw new McpConfigError(
-        'MCP_HTTP_PORT is set but MCP_TOKENS holds no token: refusing to start an unauthenticated MCP listener',
+        'MCP_HTTP_PORT is set but no MCP token is configured (MCP_TOKENS or MCP_TOKENS_FILE): refusing to start an unauthenticated MCP listener',
       );
     }
     const host = (env.MCP_HTTP_HOST ?? '127.0.0.1').trim();
