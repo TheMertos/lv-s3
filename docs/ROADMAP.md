@@ -1,19 +1,22 @@
-# Roadmap / known gaps (after 0.2.0)
+# Roadmap
 
-Differences from Amazon S3 that were found while fixing object serving and were **not** changed. Ordered by how likely they bite.
+Roadmaps, plans and tasks of this project are managed with **OpenSpec** (`openspec/`). This file is only a pointer.
 
-| Gap | Effect today | Idea |
-|---|---|---|
-| aws-chunked uploads (`STREAMING-*`, trailing checksums) | `501 NotImplemented`; recent AWS SDKs send them by default over TLS | decode unsigned-trailer chunks; verify chunk signatures for `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` |
-| `Content-MD5` / `x-amz-checksum-*` on PutObject are not verified | a corrupted upload is stored | verify while streaming, refuse with `BadDigest` before publishing |
-| Presigned URLs die after the clock-skew window (`S3_SIGV4_MAX_SKEW_SEC`, 900 s) even with a longer `X-Amz-Expires` | links signed more than 15 min ago fail with `RequestTimeTooSkewed` | for query auth apply the skew check to future dates only; expiry stays the limit |
-| `ListObjects` v1 (`GET /bucket` without `list-type=2`) answers `404 NoSuchBucket` | old clients fail | implement v1 or answer a clear `NotImplemented` |
-| `DeleteObjects` (`POST ?delete`), `GetBucketLocation` | `404 NoSuchBucket` | answer `NotImplemented` first, then implement as needed |
-| CopyObject / UploadPartCopy | `501 NotImplemented` (was a misleading `400 Upload file is empty`) | server-side copy incl. metadata |
-| User metadata `x-amz-meta-*`, `Content-Encoding`, `Content-Language`, `Expires` are not stored | dropped silently | extend the metadata sidecar |
-| Conditional writes (`If-None-Match: *` on PUT) | ignored | compare against the existing object |
-| Multi-range requests | whole object returned | `multipart/byteranges` |
-| Multipart ETag is the MD5 of the whole object, not `md5-N` | clients that recompute the multipart ETag disagree | compute `md5(md5 parts)-N` |
-| Range on a sealed (encrypt-at-rest) object verifies and decrypts from byte 0 | CPU cost for large objects | seek the AES-CTR counter, MAC per chunk |
-| `S3_ALLOW_ACTIVE_CONTENT_INLINE` is global | cannot allow HTML inline for one bucket only | per-bucket flag in the bucket metadata |
-| Admin download endpoint always sends `application/octet-stream` | fine for downloads | use the stored type with the same safety rule |
+- Open work: `openspec/changes/<name>/` (`proposal.md`, `specs/*/spec.md`, `design.md`, `tasks.md`). List it with `openspec list`.
+- Finished work: `openspec/changes/archive/` and the capability specs in `openspec/specs/`.
+- Validate: `openspec validate --all --strict`.
+
+The gaps that were listed here for 0.2.0 are tracked in the changes `upload-integrity`, `object-metadata`, `api-compat`,
+`presign-and-clock` and `robustness`; the release itself in `release-0-3-0`.
+
+## Deliberately not planned
+
+The reasons and the error the server answers are specified in `scope-and-non-goals` (change `release-0-3-0`).
+
+| Not planned | Reason |
+|---|---|
+| Object versioning, `versionId` | no consumer needs it; would change the storage layout and the rollback story |
+| ACLs, bucket policies, tagging, object lock, replication, website hosting | access is governed by IAM policies and bucket visibility; answered with `501 NotImplemented` |
+| SSE-C / SSE-KMS | encryption at rest is the per-bucket `encryptAtRest` flag; SSE-C answers `501` |
+| More than one replica | in-process locks and SQLite on one volume; the deployment stays `replicas: 1`, strategy `Recreate` |
+| Docker Hub multi-arch publishing | owner decision pending; Jenkins builds the amd64 image for the cluster only |
