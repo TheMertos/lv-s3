@@ -18,6 +18,7 @@ import {
   parseAmzDate,
 } from '../../common/sigv4-time';
 import { InvalidKeyError, parseS3Path } from '../../common/s3-path';
+import { CopySourceError, parseCopySource } from '../../common/copy-source';
 import { IamPolicyService } from '../iam/iam-policy.service';
 import { mapS3RequestToIam } from '../iam/iam-s3-action';
 import { StorageService } from '../storage/storage.service';
@@ -446,6 +447,33 @@ export class SigV4Middleware implements NestMiddleware {
     if (!ok) {
       xmlError(res, 403, 'AccessDenied', 'Access Denied');
       return false;
+    }
+
+    // CopyObject / UploadPartCopy read another object: the principal needs s3:GetObject on the SOURCE too,
+    // otherwise write access to any bucket would be read access to every bucket.
+    const copySource = req.headers['x-amz-copy-source'];
+    if (req.method === 'PUT' && copySource !== undefined) {
+      let src: { bucket: string; key: string };
+      try {
+        src = parseCopySource(String(copySource));
+      } catch (e) {
+        if (e instanceof CopySourceError) {
+          xmlError(res, e.status, e.code, e.message);
+          return false;
+        }
+        throw e;
+      }
+      const readOk = await this.iam.authorize({
+        serviceAccountId: meta.serviceAccountId,
+        allowedBuckets: meta.allowedBuckets,
+        action: 's3:GetObject',
+        bucket: src.bucket,
+        key: src.key,
+      });
+      if (!readOk) {
+        xmlError(res, 403, 'AccessDenied', 'Access Denied');
+        return false;
+      }
     }
     return true;
   }

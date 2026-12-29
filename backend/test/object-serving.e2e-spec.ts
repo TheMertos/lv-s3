@@ -715,15 +715,26 @@ describe('Object serving (e2e)', () => {
     });
   });
 
-  describe('CopyObject is not implemented (must not store an empty object)', () => {
-    it('PUT with x-amz-copy-source answers 501 and leaves the target untouched', async () => {
+  describe('CopyObject never stores an empty object (0.2.0 answered 501 for it; 0.3.0 copies, see object-metadata.e2e-spec.ts)', () => {
+    it('PUT with x-amz-copy-source copies the source bytes, not an empty body', async () => {
       await put(PRIV, 'copy/src.txt', Buffer.from('source'), 'text/plain');
       const r = await signed('PUT', `/${PRIV}/copy/dst.txt`, {
         headers: { 'x-amz-copy-source': `/${PRIV}/copy/src.txt` },
       });
-      expect(r.status).toBe(501);
-      expect(r.body.toString()).toContain('<Code>NotImplemented</Code>');
-      expect((await signed('GET', `/${PRIV}/copy/dst.txt`)).status).toBe(404);
+      expect(r.status).toBe(200);
+      const got = await signed('GET', `/${PRIV}/copy/dst.txt`);
+      expect(got.status).toBe(200);
+      expect(got.body.toString()).toBe('source');
+    });
+
+    it('a copy whose source is missing leaves no object behind', async () => {
+      const r = await signed('PUT', `/${PRIV}/copy/ghost-dst.txt`, {
+        headers: { 'x-amz-copy-source': `/${PRIV}/copy/ghost-src.txt` },
+      });
+      expect(r.status).toBe(404);
+      expect((await signed('GET', `/${PRIV}/copy/ghost-dst.txt`)).status).toBe(
+        404,
+      );
     });
   });
 

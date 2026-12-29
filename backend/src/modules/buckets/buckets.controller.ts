@@ -35,6 +35,7 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { BucketsService } from './buckets.service';
 import { BucketVisibilityDto } from './dto/bucket-visibility.dto';
+import { BucketActiveContentDto } from './dto/bucket-active-content.dto';
 import { BucketItemDto } from './dto/bucket-item.dto';
 import { ListObjectsQueryDto } from './dto/list-objects-query.dto';
 import { CreateFolderDto } from './dto/create-folder.dto';
@@ -134,6 +135,28 @@ export class BucketsController {
       ip: resolveClientIp(req, req.ip),
     });
     return { name: bucket, publicRead: dto.publicRead };
+  }
+
+  @Put(':name/active-content')
+  @ApiOkResponse({ description: 'Updated' })
+  @ApiNotFoundResponse()
+  async setActiveContent(
+    @Req() req: AuthedRequest,
+    @Param('name') name: string,
+    @Body() dto: BucketActiveContentDto,
+  ): Promise<{ name: string; allowActiveContentInline: boolean }> {
+    const bucket = decodeURIComponent(name);
+    await this.svc.setAllowActiveContentInline(bucket, dto.allowInline);
+    await this.audit.record({
+      action: 'BUCKET_ACTIVE_CONTENT',
+      actorId: req.user.userId,
+      actorName: req.user.username ?? null,
+      resourceType: 'bucket',
+      resourceId: bucket,
+      metadata: { allowActiveContentInline: dto.allowInline },
+      ip: resolveClientIp(req, req.ip),
+    });
+    return { name: bucket, allowActiveContentInline: dto.allowInline };
   }
 
   @Get(':name/objects/download')

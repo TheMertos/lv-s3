@@ -18,6 +18,12 @@ import { md5HexOfFile } from '../../common/file-md5';
 import { KeyedMutex } from '../../common/keyed-mutex';
 import { streamToFile } from '../../common/stream-to-file';
 import type { UploadPipeline } from '../../common/upload-pipeline';
+import {
+  normalizeContentEncoding,
+  normalizeContentLanguage,
+  normalizeExpires,
+  userMetadataHeaders,
+} from '../../common/object-metadata';
 import { STREAM_UPLOAD_VALIDATION } from '../../common/upload-validation';
 import { MalwareGate } from '../malware/malware-gate.service';
 import { walkBucketObjects } from './list-objects.util';
@@ -45,6 +51,13 @@ export type ObjectMeta = {
   contentType?: string;
   contentDisposition?: string;
   cacheControl?: string;
+  /** Stored as sent, without the `aws-chunked` upload framing. */
+  contentEncoding?: string;
+  contentLanguage?: string;
+  /** HTTP date. */
+  expires?: string;
+  /** `x-amz-meta-*` values by lower-case name (no prefix). */
+  userMeta?: Record<string, string>;
   /**
    * ETag to report instead of the MD5 of the file (multipart objects: `md5-N`). Only trusted while the
    * file still has the recorded size and mtime (see `etagFor`), so a replaced file can never inherit it.
@@ -92,6 +105,12 @@ type BucketMeta = {
   lifecycleRules?: BucketLifecycleRule[];
   /** When true, object bytes on disk are sealed; immutable after create. */
   encryptAtRest?: boolean;
+  /**
+   * When true, HTML/SVG/XML objects of this bucket may be shown inline (website hosting). Default false:
+   * active content is always a download with a sandbox CSP. Written only when true, so the file of every
+   * other bucket is byte-identical to 0.2.0 and a 0.2.0 reader simply ignores the key.
+   */
+  allowActiveContentInline?: boolean;
 };
 
 /**
@@ -176,6 +195,20 @@ export class StorageService {
     if (meta?.contentDisposition)
       out.contentDisposition = meta.contentDisposition;
     if (meta?.cacheControl) out.cacheControl = meta.cacheControl;
+    const enc = normalizeContentEncoding(meta?.contentEncoding);
+    if (enc) out.contentEncoding = enc;
+    const lang = normalizeContentLanguage(meta?.contentLanguage);
+    if (lang) out.contentLanguage = lang;
+    const exp = normalizeExpires(meta?.expires);
+    if (exp) out.expires = exp;
+    if (meta?.userMeta) {
+      // only values that survive response-header rendering are kept
+      const rendered = userMetadataHeaders(meta.userMeta);
+      const kept: Record<string, string> = {};
+      for (const [h, v] of Object.entries(rendered))
+        kept[h.slice('x-amz-meta-'.length)] = v;
+      if (Object.keys(kept).length) out.userMeta = kept;
+    }
     if (
       meta?.etag &&
       /^[0-9a-f]{32}(-\d{1,5})?$/.test(meta.etag) &&
@@ -249,6 +282,10 @@ export class StorageService {
         out.etagFor = extra.etagFor;
       }
       if (extra.checksum) out.checksum = extra.checksum;
+      if (extra.contentEncoding) out.contentEncoding = extra.contentEncoding;
+      if (extra.contentLanguage) out.contentLanguage = extra.contentLanguage;
+      if (extra.expires) out.expires = extra.expires;
+      if (extra.userMeta) out.userMeta = extra.userMeta;
       return out;
     } catch {
       /* fall through to the legacy sidecar */
@@ -391,6 +428,7 @@ export class StorageService {
         publicRead: j.publicRead === true,
         lifecycleRules: Array.isArray(j.lifecycleRules) ? j.lifecycleRules : [],
         encryptAtRest: j.encryptAtRest === true,
+        allowActiveContentInline: j.allowActiveContentInline === true,
       };
     } catch {
       return { publicRead: false, lifecycleRules: [] };
@@ -411,6 +449,9 @@ export class StorageService {
           publicRead: meta.publicRead === true,
           lifecycleRules: meta.lifecycleRules ?? [],
           ...(meta.encryptAtRest === true ? { encryptAtRest: true } : {}),
+          ...(meta.allowActiveContentInline === true
+            ? { allowActiveContentInline: true }
+            : {}),
         },
         null,
         2,
@@ -509,12 +550,26 @@ export class StorageService {
   async getBucketVisibility(bucket: string): Promise<{
     publicRead: boolean;
     encryptAtRest: boolean;
+    allowActiveContentInline: boolean;
   }> {
     const meta = await this.readBucketMeta(bucket);
     return {
       publicRead: meta.publicRead === true,
       encryptAtRest: meta.encryptAtRest === true,
+      allowActiveContentInline: meta.allowActiveContentInline === true,
     };
+  }
+
+  /** Per-bucket switch for showing HTML/SVG/XML inline instead of as a download. */
+  async setAllowActiveContentInline(
+    bucket: string,
+    allow: boolean,
+  ): Promise<void> {
+    const meta = await this.readBucketMeta(bucket);
+    await this.writeBucketMeta(bucket, {
+      ...meta,
+      allowActiveContentInline: allow,
+    });
   }
 
   /**
@@ -798,6 +853,58 @@ export class StorageService {
       }
       await this.writeObjectMeta(bucket, key, finalMeta);
     });
+  }
+
+  /**
+   * Server-side copy. The bytes are copied to a plaintext temp beside the destination (decrypting a sealed
+   * source) and then published like any upload, so the malware gate, sealing of an encrypt-at-rest destination,
+   * atomic rename and write preconditions all apply to a copy exactly as they do to a PUT.
+   *
+   * @param range inclusive byte range of the source to copy (UploadPartCopy); omitted = whole object
+   * @returns size of the copied bytes and the stored ETag
+   */
+  async copyObject(
+    srcBucket: string,
+    srcKey: string,
+    dstBucket: string,
+    dstKey: string,
+    options: {
+      meta?: ObjectMeta;
+      preconditions?: WritePreconditions;
+      maxBytes?: number;
+    } = {},
+  ): Promise<{ size: number; etag: string; mtime: Date }> {
+    const srcFull = this.resolveSafe(srcBucket, srcKey);
+    const st = await fs.stat(srcFull);
+    if (!st.isFile()) throw new Error('Not a file');
+    const dstFull = this.resolveSafe(dstBucket, dstKey);
+    await fs.mkdir(path.dirname(dstFull), { recursive: true });
+    const plainTempPath = uniqueSiblingTempPath(dstFull, 'copy');
+    try {
+      const { stream } = await this.getObjectStream(srcBucket, srcKey);
+      const { bytesWritten } = await streamToFile(
+        stream,
+        plainTempPath,
+        options.maxBytes ?? Number.MAX_SAFE_INTEGER,
+      );
+      await this.publishWithPreconditions(
+        dstBucket,
+        dstKey,
+        plainTempPath,
+        options.meta,
+        options.preconditions,
+      );
+      const stored = await fs.stat(dstFull);
+      const info = await this.readObjectMeta(dstBucket, dstKey);
+      return {
+        size: bytesWritten,
+        etag: await this.etagFor(dstFull, stored, info),
+        mtime: stored.mtime,
+      };
+    } catch (error) {
+      await fs.unlink(plainTempPath).catch(() => {});
+      throw error;
+    }
   }
 
   /**

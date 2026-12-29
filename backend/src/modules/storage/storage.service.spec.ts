@@ -264,7 +264,11 @@ describe('StorageService.getBucketVisibility', () => {
 
     const visibility = await service.getBucketVisibility(bucket);
 
-    expect(visibility).toEqual({ publicRead: true, encryptAtRest: true });
+    expect(visibility).toEqual({
+      publicRead: true,
+      encryptAtRest: true,
+      allowActiveContentInline: false,
+    });
   });
 
   it('defaults to private non-encrypted when metadata is missing', async () => {
@@ -273,7 +277,11 @@ describe('StorageService.getBucketVisibility', () => {
 
     const visibility = await service.getBucketVisibility(bucket);
 
-    expect(visibility).toEqual({ publicRead: false, encryptAtRest: false });
+    expect(visibility).toEqual({
+      publicRead: false,
+      encryptAtRest: false,
+      allowActiveContentInline: false,
+    });
   });
 
   it('delegates isBucketPublicRead and isBucketEncryptAtRest to getBucketVisibility', async () => {

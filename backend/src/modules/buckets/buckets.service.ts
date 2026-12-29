@@ -14,17 +14,41 @@ export class BucketsService {
   constructor(private readonly storage: StorageService) {}
 
   async listWithVisibility(): Promise<
-    { name: string; publicRead: boolean; encryptAtRest: boolean }[]
+    {
+      name: string;
+      publicRead: boolean;
+      encryptAtRest: boolean;
+      allowActiveContentInline: boolean;
+    }[]
   > {
     const buckets = await this.storage.listBuckets();
-    const out: { name: string; publicRead: boolean; encryptAtRest: boolean }[] =
-      [];
+    const out: {
+      name: string;
+      publicRead: boolean;
+      encryptAtRest: boolean;
+      allowActiveContentInline: boolean;
+    }[] = [];
     for (const b of buckets) {
-      const { publicRead, encryptAtRest } =
+      const { publicRead, encryptAtRest, allowActiveContentInline } =
         await this.storage.getBucketVisibility(b.name);
-      out.push({ name: b.name, publicRead, encryptAtRest });
+      out.push({
+        name: b.name,
+        publicRead,
+        encryptAtRest,
+        allowActiveContentInline,
+      });
     }
     return out;
+  }
+
+  /** Per-bucket switch: show HTML/SVG/XML inline (website hosting) instead of as a download. */
+  async setAllowActiveContentInline(
+    name: string,
+    allow: boolean,
+  ): Promise<void> {
+    const ok = await this.storage.bucketExistsOnDisk(name);
+    if (!ok) throw new NotFoundException('Bucket not found');
+    await this.storage.setAllowActiveContentInline(name, allow);
   }
 
   async setVisibility(name: string, publicRead: boolean): Promise<void> {

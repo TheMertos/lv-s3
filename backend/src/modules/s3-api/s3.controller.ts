@@ -48,6 +48,20 @@ import {
 } from '../../common/upload-pipeline';
 import { CHECKSUM_HEADERS } from '../../common/checksums';
 import {
+  CopySourceError,
+  evaluateCopyPreconditions,
+  parseCopySource,
+  parseCopySourceRange,
+} from '../../common/copy-source';
+import {
+  MetadataError,
+  normalizeContentEncoding,
+  normalizeContentLanguage,
+  normalizeExpires,
+  parseUserMetadata,
+  userMetadataHeaders,
+} from '../../common/object-metadata';
+import {
   filterBucketsForPrincipal,
   type S3AuthedRequest,
 } from './s3-access.types';
@@ -192,13 +206,18 @@ export class S3Controller {
         .send(err('NoSuchBucket', 'No such bucket'));
     }
 
-    if (method === 'PUT' && req.headers['x-amz-copy-source'] !== undefined) {
-      return res
-        .status(501)
-        .type('application/xml')
-        .send(
-          err('NotImplemented', 'CopyObject / UploadPartCopy is not supported'),
-        );
+    const isPartCopy =
+      method === 'PUT' &&
+      req.headers['x-amz-copy-source'] !== undefined &&
+      req.query.uploadId !== undefined &&
+      req.query.partNumber !== undefined;
+    if (
+      method === 'PUT' &&
+      req.headers['x-amz-copy-source'] !== undefined &&
+      !isPartCopy &&
+      key
+    ) {
+      return this.copyObject(req, res, bucket, key);
     }
 
     const uploadId =
@@ -309,6 +328,15 @@ export class S3Controller {
     const overrideCache = authenticated
       ? normalizeCacheControl(q('response-cache-control'))
       : undefined;
+    const overrideLanguage = authenticated
+      ? normalizeContentLanguage(q('response-content-language'))
+      : undefined;
+    const overrideEncoding = authenticated
+      ? normalizeContentEncoding(q('response-content-encoding'))
+      : undefined;
+    const overrideExpires = authenticated
+      ? normalizeExpires(q('response-expires'))
+      : undefined;
 
     // Content-Type: override, stored (when specific), extension, magic bytes, octet-stream.
     let type = overrideType;
@@ -331,7 +359,8 @@ export class S3Controller {
 
     // Disposition: override, stored, else inline for types that are safe to show; never inline for active content.
     const allowActiveInline =
-      process.env.S3_ALLOW_ACTIVE_CONTENT_INLINE === 'true';
+      process.env.S3_ALLOW_ACTIVE_CONTENT_INLINE === 'true' ||
+      (await this.storage.getBucketVisibility(bucket)).allowActiveContentInline;
     const active = isActiveContentType(type) && !allowActiveInline;
     let disposition =
       overrideDisposition ??
@@ -348,6 +377,17 @@ export class S3Controller {
     res.setHeader('Content-Type', contentType);
     res.setHeader('ETag', etagHeader);
     res.setHeader('Last-Modified', new Date(mtimeSeconds * 1000).toUTCString());
+    const contentEncoding = overrideEncoding ?? stored.contentEncoding;
+    if (contentEncoding) res.setHeader('Content-Encoding', contentEncoding);
+    const contentLanguage = overrideLanguage ?? stored.contentLanguage;
+    if (contentLanguage) res.setHeader('Content-Language', contentLanguage);
+    const expires = overrideExpires ?? stored.expires;
+    if (expires) res.setHeader('Expires', expires);
+    for (const [name, value] of Object.entries(
+      userMetadataHeaders(stored.userMeta),
+    )) {
+      res.setHeader(name, value);
+    }
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (
@@ -454,6 +494,10 @@ export class S3Controller {
           'Last-Modified',
           'Accept-Ranges',
           'Cache-Control',
+          'Content-Encoding',
+          'Content-Language',
+          'Expires',
+          ...Object.keys(userMetadataHeaders(stored.userMeta)),
         ]) {
           res.removeHeader(h);
         }
@@ -471,6 +515,182 @@ export class S3Controller {
    * Handles S3-native multipart upload sub-operations when query params indicate multipart.
    * @returns Response if handled; undefined to fall through to normal object ops.
    */
+  /** Reads and validates the x-amz-copy-source family of headers; answers the client error itself. */
+  private async resolveCopySource(
+    req: Request,
+    res: Response,
+    options: { range: boolean },
+  ): Promise<
+    | {
+        src: { bucket: string; key: string };
+        info: Awaited<ReturnType<StorageService['getObjectInfo']>>;
+        range?: { start: number; end: number };
+      }
+    | undefined
+  > {
+    const h = (name: string) => {
+      const v = req.headers[name];
+      return typeof v === 'string' ? v : undefined;
+    };
+    try {
+      const src = parseCopySource(h('x-amz-copy-source') ?? '');
+      let info;
+      try {
+        info = await this.storage.getObjectInfo(src.bucket, src.key);
+      } catch (e) {
+        if (!(await this.storage.bucketExistsOnDisk(src.bucket))) {
+          res
+            .status(404)
+            .type('application/xml')
+            .send(err('NoSuchBucket', 'The specified bucket does not exist'));
+          return undefined;
+        }
+        if (isKeyGuardError(e)) throw e;
+        res
+          .status(404)
+          .type('application/xml')
+          .send(err('NoSuchKey', 'The specified key does not exist.'));
+        return undefined;
+      }
+      const verdict = evaluateCopyPreconditions(
+        {
+          ifMatch: h('x-amz-copy-source-if-match'),
+          ifNoneMatch: h('x-amz-copy-source-if-none-match'),
+          ifModifiedSince: h('x-amz-copy-source-if-modified-since'),
+          ifUnmodifiedSince: h('x-amz-copy-source-if-unmodified-since'),
+        },
+        info.etag,
+        Math.floor(info.mtime.getTime() / 1000),
+      );
+      if (verdict !== 'ok') {
+        res
+          .status(412)
+          .type('application/xml')
+          .send(
+            err(
+              'PreconditionFailed',
+              'At least one of the pre-conditions you specified did not hold',
+            ),
+          );
+        return undefined;
+      }
+      const rangeHeader = options.range
+        ? h('x-amz-copy-source-range')
+        : undefined;
+      return {
+        src,
+        info,
+        range:
+          rangeHeader !== undefined
+            ? parseCopySourceRange(rangeHeader, info.size)
+            : undefined,
+      };
+    } catch (e) {
+      if (e instanceof CopySourceError) {
+        res
+          .status(e.status)
+          .type('application/xml')
+          .send(err(e.code, e.message));
+        return undefined;
+      }
+      if (isKeyGuardError(e)) {
+        res
+          .status(400)
+          .type('application/xml')
+          .send(err('InvalidArgument', 'The specified key is not allowed'));
+        return undefined;
+      }
+      throw e;
+    }
+  }
+
+  /** CopyObject: PUT with x-amz-copy-source. COPY keeps the source metadata, REPLACE takes it from the request. */
+  private async copyObject(
+    req: Request,
+    res: Response,
+    bucket: string,
+    key: string,
+  ): Promise<Response | void> {
+    const resolved = await this.resolveCopySource(req, res, { range: false });
+    if (!resolved) return;
+    const { src, info } = resolved;
+    const directiveRaw = req.headers['x-amz-metadata-directive'];
+    const directive =
+      typeof directiveRaw === 'string' ? directiveRaw.toUpperCase() : 'COPY';
+    if (directive !== 'COPY' && directive !== 'REPLACE') {
+      return res
+        .status(400)
+        .type('application/xml')
+        .send(
+          err(
+            'InvalidArgument',
+            'Unknown metadata directive. Valid values are COPY and REPLACE',
+          ),
+        );
+    }
+    const sameObject = src.bucket === bucket && src.key === key;
+    if (sameObject && directive !== 'REPLACE') {
+      return res
+        .status(400)
+        .type('application/xml')
+        .send(
+          err(
+            'InvalidRequest',
+            "This copy request is illegal because it is trying to copy an object to itself without changing the object's metadata, storage class, website redirect location or encryption attributes.",
+          ),
+        );
+    }
+    try {
+      const meta: ObjectMeta =
+        directive === 'REPLACE'
+          ? metaFromRequestHeaders(req, key)
+          : await this.storage.readObjectMeta(src.bucket, src.key);
+      const result = await this.storage.copyObject(
+        src.bucket,
+        src.key,
+        bucket,
+        key,
+        { meta, preconditions: preconditionsOf(req), maxBytes: info.size },
+      );
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<CopyObjectResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LastModified>${result.mtime.toISOString()}</LastModified><ETag>${escapeXml(`"${result.etag}"`)}</ETag></CopyObjectResult>`;
+      return res.type('application/xml').send(xml);
+    } catch (e) {
+      const mapped = mapUploadError(res, e);
+      if (mapped) return mapped;
+      throw e;
+    }
+  }
+
+  /** UploadPartCopy: PUT ?partNumber&uploadId with x-amz-copy-source (+ optional x-amz-copy-source-range). */
+  private async uploadPartCopy(
+    req: Request,
+    res: Response,
+    bucket: string,
+    uploadId: string,
+    partNumber: number,
+  ): Promise<Response | undefined> {
+    const resolved = await this.resolveCopySource(req, res, { range: true });
+    if (!resolved) return res;
+    const { src, info, range } = resolved;
+    const { stream } = await this.storage.getObjectStream(
+      src.bucket,
+      src.key,
+      range ? { start: range.start, end: range.end } : undefined,
+    );
+    const length = range ? range.end - range.start + 1 : info.size;
+    const { etag } = await this.multipart.uploadPartFromStream(
+      bucket,
+      uploadId,
+      partNumber,
+      stream,
+      length,
+    );
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<CopyPartResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LastModified>${new Date().toISOString()}</LastModified><ETag>${escapeXml(`"${etag}"`)}</ETag></CopyPartResult>`;
+    return res.type('application/xml').send(xml);
+  }
+
   private async handleMultipart(
     method: string,
     bucket: string,
@@ -497,6 +717,15 @@ export class S3Controller {
   <UploadId>${escapeXml(up.uploadId)}</UploadId>
 </InitiateMultipartUploadResult>`;
         return res.type('application/xml').send(xml);
+      }
+
+      if (
+        method === 'PUT' &&
+        uploadId &&
+        partNumber !== undefined &&
+        req.headers['x-amz-copy-source'] !== undefined
+      ) {
+        return this.uploadPartCopy(req, res, bucket, uploadId, partNumber);
       }
 
       if (method === 'PUT' && uploadId && partNumber !== undefined) {
@@ -641,6 +870,12 @@ function preconditionsOf(req: Request): WritePreconditions | undefined {
  * that are not upload errors (the caller rethrows them).
  */
 function mapUploadError(res: Response, e: unknown): Response | undefined {
+  if (e instanceof MetadataError) {
+    return res
+      .status(e.status)
+      .type('application/xml')
+      .send(err(e.code, e.message));
+  }
   if (isKeyGuardError(e)) {
     return res
       .status(400)
@@ -873,5 +1108,13 @@ function metaFromRequestHeaders(req: Request, key: string): ObjectMeta {
   if (disposition) meta.contentDisposition = disposition;
   const cache = normalizeCacheControl(one('cache-control'));
   if (cache) meta.cacheControl = cache;
+  const encoding = normalizeContentEncoding(one('content-encoding'));
+  if (encoding) meta.contentEncoding = encoding;
+  const language = normalizeContentLanguage(one('content-language'));
+  if (language) meta.contentLanguage = language;
+  const expires = normalizeExpires(one('expires'));
+  if (expires) meta.expires = expires;
+  const user = parseUserMetadata(req.headers);
+  if (Object.keys(user).length) meta.userMeta = user;
   return meta;
 }
