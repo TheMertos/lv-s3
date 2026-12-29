@@ -10,6 +10,7 @@ import { IamModule } from './modules/iam/iam.module';
 import { ServiceAccountEntity } from './entities/service-account.entity';
 import { AdminUserEntity } from './entities/admin-user.entity';
 import { SigV4Middleware } from './modules/s3-api/sigv4.middleware';
+import { SseCRefusalMiddleware } from './modules/s3-api/sse-c-refusal.middleware';
 import { BrowserRedirectMiddleware } from './modules/s3-api/browser-redirect.middleware';
 import { S3Controller } from './modules/s3-api/s3.controller';
 import { S3ExceptionFilter } from './modules/s3-api/s3-exception.filter';
@@ -55,6 +56,7 @@ import { AccessLogMiddleware } from './modules/s3-api/access-log.middleware';
   controllers: [S3Controller],
   providers: [
     SigV4Middleware,
+    SseCRefusalMiddleware,
     BrowserRedirectMiddleware,
     S3HardeningMiddleware,
     S3HealthMiddleware,
@@ -72,6 +74,7 @@ export class S3AppModule implements NestModule {
       S3HealthMiddleware,
       BrowserRedirectMiddleware,
       SigV4Middleware,
+      SseCRefusalMiddleware,
     ).forRoutes(S3Controller);
   }
 }

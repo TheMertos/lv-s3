@@ -17,11 +17,11 @@
 - [x] 2.6 Ranged sealed read, reseal command (admin API) (`POST /buckets/:name/maintenance/reseal`, `storage.service.ts` `resealObject`/`resealBucket`; e2e `test/reseal.e2e-spec.ts` 10 tests, red `api-compat/red-reseal.txt`, green `green-reseal-run3.txt`)
 
 ## 3. Verification
-- [ ] 3.1 Full suites green, saved
+- [x] 3.1 Full suites green, saved (`release/green-gate-final3.txt`: tsc 0, eslint 0, unit 69 suites / 728 tests, e2e 23 suites / 398 tests)
 - [x] 3.2 Mutation checks: skip chunk MAC verify, skip per-key IAM in DeleteObjects (`mutation-api-compat-v2.txt`, `mutation-iam-per-key.txt`; two single-layer survivors in sealed v2 are redundant by design, see design.md; temp-file guards `mutation-temp-files.txt` 5/5)
-- [ ] 3.3 Real clients: aws s3 ls/rm --recursive/sync --delete, boto3 list_objects + delete_objects, JS SDK, rclone purge, curl multi-range
-- [ ] 3.4 Browser: MP4 seeking (range) on a plain and on a sealed v2 bucket
-- [ ] 3.5 `openspec validate api-compat --strict`
+- [x] 3.3 Real clients: aws s3 ls/rm --recursive/sync --delete, boto3 list_objects + delete_objects, JS SDK, rclone purge, curl multi-range (aws-cli v2 14/14, boto3 18/18, JS SDK 3.1198.0 14/14, rclone v1.76.1 13/13 incl. purge and DeleteObjects, curl + aws-cli v1 15/15 incl. multi-range slices; `release/interop-*-final.txt`, `interop-rclone-rerun.txt`)
+- [x] 3.4 Browser: MP4 seeking (range) on a plain and on a sealed v2 bucket (plain: `release/browser/local-media-{chromium,firefox}.txt`; sealed: v1 upload, reseal, v2 on disk, presigned URL, mid-file `bytes=21659648-` answered 206, screenshot looked at: `release/browser/sealed/`, script `scripts/dev/sealed_browser_e2e.sh`)
+- [x] 3.5 `openspec validate api-compat --strict` (valid)
 
 ## 4. Found during review
 - [x] 4.1 Server temp files (`.<name>.lv-s3-<purpose>-<32 hex>.tmp`) are not objects: not listed (S3 v1/v2, admin browser), not readable or writable by key, not a copy source, swept with a folder (red `red-temp-files.txt`, `red-list-hides-temp-files.txt`; green `green-temp-files.txt`; mutations `mutation-temp-files.txt`)

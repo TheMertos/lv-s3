@@ -46,6 +46,13 @@ export function s3ErrorFor(e: unknown): S3Error {
       };
     }
     switch (status) {
+      case 501:
+        return {
+          status,
+          code: 'NotImplemented',
+          message:
+            'A header you provided implies functionality that is not implemented (customer-provided encryption keys).',
+        };
       case 400:
         return { status, code: 'InvalidRequest', message: 'Bad request' };
       case 403:
@@ -107,7 +114,7 @@ export class S3ExceptionFilter implements ExceptionFilter {
     const res = ctx.getResponse<Response>();
     if (res.headersSent) return;
     const mapped = s3ErrorFor(exception);
-    if (mapped.status >= 500) {
+    if (mapped.status >= 500 && mapped.status !== 501) {
       // method and path only: the query of a presigned URL carries a signature and a credential
       const path = (req.originalUrl ?? req.url ?? '').split('?')[0];
       this.logger.error(

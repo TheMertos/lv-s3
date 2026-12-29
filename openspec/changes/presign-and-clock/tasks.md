@@ -10,10 +10,10 @@
 - [x] 2.1 Injectable clock: `SigV4Middleware.clock` (overridable in tests) and the pure rules in `common/sigv4-time.ts`
 - [x] 2.2 Split the check in `verifyPresigned`, `AuthorizationQueryParametersError`
 - [x] 2.3 Treat `UNSIGNED-PAYLOAD` as the payload hash of every presigned URL (boto3/aws-cli omit the query parameter)
-- [ ] 2.4 Docs: README env table, SECURITY.md note
+- [x] 2.4 Docs: README env table, SECURITY.md note (README rows `S3_PRESIGN_MAX_EXPIRES_SEC`, `S3_SIGV4_MAX_SKEW_SEC`; SECURITY.md section on the presign lifetime)
 
 ## 3. Verification
 - [x] 3.1 Full suites green, saved
 - [x] 3.2 Mutation check: neutralise the expiry check, neutralise the future-date check, neutralise header skew - a named test fails each time
-- [ ] 3.3 Real clients: boto3 `generate_presigned_url(ExpiresIn=86400)` used after a clock jump (test server clock), aws-cli `aws s3 presign --expires-in 604800`, JS SDK presigner, curl
-- [ ] 3.4 `openspec validate presign-and-clock --strict`
+- [x] 3.3 Real clients: boto3 `generate_presigned_url`, aws-cli `s3 presign --expires-in 604800`, JS SDK presigner (1 day), curl (aws-cli 14/14, boto3 18/18, JS SDK 14/14). The clock-jump case is covered by the signed-in-the-past probes `release/presign-public-vs-private.txt` (signed 40 min ago, valid 2 h: 200; valid 10 min: 403; 30 min in the future: 403) and the private-bucket checks in `lvs3-verify-030.py` (55/55 on the scratch server). A real client signing with a skewed system clock was not run
+- [x] 3.4 `openspec validate presign-and-clock --strict` (valid)

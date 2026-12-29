@@ -18,5 +18,5 @@
 ## 3. Verification
 - [x] 3.1 Full unit + e2e + lint + typecheck green; green output saved
 - [x] 3.2 Mutation checks: skip chunk-signature verification, skip MD5 compare, skip checksum compare, skip precondition - each makes a named test fail
-- [ ] 3.3 Real clients: aws-cli v2, boto3, @aws-sdk/client-s3, rclone with default checksum settings
-- [ ] 3.4 `openspec validate upload-integrity --strict`
+- [x] 3.3 Real clients: aws-cli v2, boto3, @aws-sdk/client-s3, rclone with default checksum settings (aws-cli v2 2.44.9 14/14, boto3 1.45.9 18/18 incl. default CRC32 over TLS aws-chunked, JS SDK 3.1198.0 14/14 over TLS, rclone v1.76.1 13/13; the rclone CompleteMultipartUpload 400 of the first run was an ETag numeric-reference parsing bug, fixed in 45f9a2c, red `release/red-rclone-etag-entities.txt`, green `green-rclone-etag-entities.txt`)
+- [x] 3.4 `openspec validate upload-integrity --strict` (valid)

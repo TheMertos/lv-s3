@@ -23,8 +23,16 @@ Requests for `?acl`, `?policy`, `?tagging`, `?object-lock`, `?replication`, `?we
 Requests with `x-amz-server-side-encryption-customer-*` MUST be refused with `NotImplemented`; `x-amz-server-side-encryption` and `x-amz-storage-class` values SHALL be ignored without echo (encryption is the per-bucket `encryptAtRest` flag).
 
 #### Scenario: SSE-C
-- **WHEN** a PUT carries SSE-C headers
-- **THEN** the response is 501 and nothing is stored
+- **WHEN** a PUT, CreateMultipartUpload, UploadPart, CopyObject (destination or copy-source variant), GET or HEAD carries SSE-C headers
+- **THEN** the response is 501 `NotImplemented`, nothing is stored or changed, and the answer does not echo the headers
+
+#### Scenario: SSE-C is not a feature probe
+- **WHEN** an unauthenticated request carries SSE-C headers
+- **THEN** the answer is the normal authentication error (403), not 501
+
+#### Scenario: Plain SSE and storage class
+- **WHEN** a PUT carries `x-amz-server-side-encryption: aws:kms` or `x-amz-storage-class`
+- **THEN** it succeeds and neither header is echoed on the response or on HEAD
 
 ### Requirement: Multi-replica operation is not supported
 The server is single-replica by design (in-process locks, SQLite on one volume) and the manifest SHALL keep `replicas: 1` with strategy `Recreate`.
