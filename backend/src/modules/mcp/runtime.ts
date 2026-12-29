@@ -11,11 +11,10 @@ import { HealthService } from '../health/health.service';
 import { McpApprovalEntity } from '../../entities/mcp-approval.entity';
 import { McpSecretClaimEntity } from '../../entities/mcp-secret-claim.entity';
 import { ServiceAccountEntity } from '../../entities/service-account.entity';
-import { trustProxySetting } from '../../config/validate-env';
 import { ApprovalService } from './approval.service';
 import { AuthLockout } from './auth-lockout';
 import { mcpMetrics, type McpMetrics } from './mcp-metrics';
-import { parseMcpConfig, type McpConfig } from './mcp-config';
+import { mcpTrustProxy, parseMcpConfig, type McpConfig } from './mcp-config';
 import { RateLimiter } from './rate-limiter';
 import { TokenAuthenticator } from './token-auth';
 import { ToolRegistry } from './tool-registry';
@@ -92,7 +91,6 @@ export function buildRuntime(
     rate: new RateLimiter({ perMin: cfg.limits.ratePerMin }),
   });
   registry.registerAll(buildAllTools(deps));
-  const proxy = trustProxySetting();
   return {
     cfg,
     registry,
@@ -105,11 +103,6 @@ export function buildRuntime(
     audit,
     deps,
     version,
-    trustProxy:
-      proxy === undefined || proxy === false
-        ? false
-        : proxy === true
-          ? 1
-          : proxy,
+    trustProxy: mcpTrustProxy(env),
   };
 }

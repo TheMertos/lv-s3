@@ -1,4 +1,4 @@
-import { parseMcpConfig, McpConfigError } from './mcp-config';
+import { mcpTrustProxy, parseMcpConfig, McpConfigError } from './mcp-config';
 
 const T1 = 'a'.repeat(32);
 const T2 = 'B1_-'.repeat(10); // 40 chars, url-safe
@@ -131,5 +131,21 @@ describe('parseMcpConfig', () => {
     expect(() =>
       parseMcpConfig({ ...env, MCP_ALLOWED_ORIGINS: 'https://*.example' }),
     ).toThrow(/wildcard/);
+  });
+});
+
+describe('mcpTrustProxy', () => {
+  it('is off by default and ignores the S3 TRUST_PROXY setting', () => {
+    expect(mcpTrustProxy({})).toBe(false);
+    expect(mcpTrustProxy({ TRUST_PROXY: '1' })).toBe(false);
+    expect(mcpTrustProxy({ MCP_TRUST_PROXY: '0' })).toBe(false);
+  });
+  it('accepts a hop count and rejects anything else', () => {
+    expect(mcpTrustProxy({ MCP_TRUST_PROXY: '2' })).toBe(2);
+    for (const bad of ['true', '10', '-1', '1.5', 'yes', '1,2']) {
+      expect(() => mcpTrustProxy({ MCP_TRUST_PROXY: bad })).toThrow(
+        /hop count/,
+      );
+    }
   });
 });

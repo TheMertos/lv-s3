@@ -39,3 +39,9 @@ REG = 'src/modules/mcp/tool-registry'
 MUTATIONS += [
     ('registry: unknown caller class fails open', [('reg', r"if \(\s*typeof caller !== 'string' \|\|\s*!Object\.prototype\.hasOwnProperty\.call\(RANK, caller\)\s*\)\s*return false;", 'if (false as boolean) return false;'), ('reg', r"return RANK\[caller as McpClass\] >= RANK\[needed\];", 'return !(RANK[caller as McpClass] < RANK[needed]);')], REG),
 ]
+
+CFG = 'src/modules/mcp/mcp-config'
+MUTATIONS += [
+    ('config: MCP trust proxy follows any value', [('cfg', r"if \(!/\^\[1-9\]\$/\.test\(raw\)\)\s*throw new McpConfigError\('MCP_TRUST_PROXY must be a hop count from 1 to 9'\);", '')], CFG),
+    ('config: MCP trust proxy defaults on', [('cfg', r"if \(raw === '' \|\| raw === '0' \|\| raw\.toLowerCase\(\) === 'false'\) return false;", '')], CFG),
+]

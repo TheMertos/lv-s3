@@ -267,3 +267,16 @@ export function parseMcpConfig(env: Env = process.env): McpConfig {
     limits,
   };
 }
+
+/**
+ * Trusted proxy hops for the MCP listener ONLY (`MCP_TRUST_PROXY`, default 0 = use the socket address). It is separate
+ * from the S3 `TRUST_PROXY` on purpose: the S3 port sits behind the ingress, the MCP port does not, and trusting
+ * `X-Forwarded-For` where no proxy appends to it lets a client choose its own address and so escape the lockout.
+ */
+export function mcpTrustProxy(env: Env): number | false {
+  const raw = (env.MCP_TRUST_PROXY ?? '').trim();
+  if (raw === '' || raw === '0' || raw.toLowerCase() === 'false') return false;
+  if (!/^[1-9]$/.test(raw))
+    throw new McpConfigError('MCP_TRUST_PROXY must be a hop count from 1 to 9');
+  return Number(raw);
+}
