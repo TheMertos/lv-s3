@@ -106,6 +106,41 @@ describe('walkBucketObjects', () => {
     ).toBe(true);
   });
 
+  it('does not list our own temporary files (in-flight or crashed uploads) but lists look-alike user keys', async () => {
+    const token = 'a'.repeat(32);
+    await fs.mkdir(path.join(tmpDir, 'docs'), { recursive: true });
+    await fs.writeFile(path.join(tmpDir, 'docs', 'real.pdf'), 'x');
+    // exactly what uniqueSiblingTempPath produces, for each purpose the server uses
+    for (const purpose of ['upload', 'sealed', 'reseal', 'copy', 'part']) {
+      await fs.writeFile(
+        path.join(tmpDir, 'docs', `.real.pdf.lv-s3-${purpose}-${token}.tmp`),
+        'half',
+      );
+    }
+    // user keys that merely resemble it must stay visible
+    await fs.writeFile(path.join(tmpDir, 'docs', '.hidden.tmp'), 'u');
+    await fs.writeFile(
+      path.join(tmpDir, 'docs', 'x.lv-s3-upload-nothex.tmp'),
+      'u',
+    );
+    await fs.writeFile(
+      path.join(tmpDir, 'docs', `.n.lv-s3-upload-${'g'.repeat(32)}.tmp`),
+      'u',
+    );
+
+    const result = await walkBucketObjects(
+      tmpDir,
+      { bucketMetaFilename: BUCKET_META_FILENAME },
+      readEntry,
+    );
+    expect(result.objects.map((o) => o.key).sort()).toEqual([
+      'docs/.hidden.tmp',
+      `docs/.n.lv-s3-upload-${'g'.repeat(32)}.tmp`,
+      'docs/real.pdf',
+      'docs/x.lv-s3-upload-nothex.tmp',
+    ]);
+  });
+
   it('returns empty result when base path does not exist', async () => {
     const missing = path.join(tmpDir, 'no-such-bucket');
     const result = await walkBucketObjects(

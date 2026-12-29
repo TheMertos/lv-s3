@@ -1,17 +1,9 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 
-/**
- * Exactly the grammar produced by `uniqueSiblingTempPath`: `.<basename>.lv-s3-<purpose>-<32 hex>.tmp`.
- * Being strict is the point: this module deletes files from user storage, so anything that does not match
- * character for character is left alone, however old it is.
- */
-const TEMP_NAME = /^\..+\.lv-s3-[a-z]+-[0-9a-f]{32}\.tmp$/;
+import { isLvS3TempName } from '../../common/temp-names';
 
-export function isLvS3TempName(name: string): boolean {
-  // a second leading dot would mean the "basename" itself started with a dot-dot: never one of ours
-  return TEMP_NAME.test(name) && !name.startsWith('..');
-}
+export { isLvS3TempName };
 
 export type StrayCleanupOptions = {
   /** Only files/directories whose newest modification is older than this are removed. */

@@ -40,3 +40,15 @@ An operator command (admin API `POST /buckets/:name/maintenance/reseal`) SHALL r
 #### Scenario: Reseal
 - **WHEN** the reseal runs on a bucket with v1 objects
 - **THEN** each becomes v2 with unchanged bytes, ETag and metadata; a crash in the middle leaves every object readable
+
+#### Scenario: Object replaced while it is being resealed
+- **WHEN** a client overwrites a key after its new sealed copy was built but before it is published
+- **THEN** the reseal publishes nothing for that key, reports it as `changed`, and the client's object is what is served
+
+#### Scenario: Corrupted object
+- **WHEN** a v1 object fails its MAC during reseal
+- **THEN** it is reported as `failed`, left byte for byte as it was, and the remaining objects are still processed
+
+#### Scenario: Concurrent runs and plain buckets
+- **WHEN** a second reseal of the same bucket starts while one runs, or the bucket is not encrypt-at-rest
+- **THEN** the answer is 409 or 400 respectively and nothing is rewritten

@@ -8,6 +8,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { StorageService } from '../storage/storage.service';
 
@@ -54,6 +55,37 @@ export class BucketsService {
     const ok = await this.storage.bucketExistsOnDisk(name);
     if (!ok) throw new NotFoundException('Bucket not found');
     await this.storage.setAllowActiveContentInline(name, allow);
+  }
+
+  private readonly resealing = new Set<string>();
+
+  /**
+   * Rewrites the v1 sealed objects of an encrypt-at-rest bucket as v2 (seekable chunk MACs). One run per bucket at
+   * a time; a second call while one is running is a 409. Restartable and safe to repeat: see `resealObject`.
+   */
+  async resealBucket(name: string): Promise<{
+    resealed: number;
+    alreadyV2: number;
+    changed: number;
+    failed: number;
+    failures: string[];
+  }> {
+    const ok = await this.storage.bucketExistsOnDisk(name);
+    if (!ok) throw new NotFoundException('Bucket not found');
+    if (!(await this.storage.isBucketEncryptAtRest(name))) {
+      throw new BadRequestException(
+        'Only encrypt-at-rest buckets hold sealed objects',
+      );
+    }
+    if (this.resealing.has(name)) {
+      throw new ConflictException('A reseal of this bucket is already running');
+    }
+    this.resealing.add(name);
+    try {
+      return await this.storage.resealBucket(name);
+    } finally {
+      this.resealing.delete(name);
+    }
   }
 
   async setVisibility(name: string, publicRead: boolean): Promise<void> {

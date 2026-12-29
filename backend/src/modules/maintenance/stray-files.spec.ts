@@ -104,6 +104,36 @@ describe('cleanupStrayFiles', () => {
     await fs.rm(outside, { recursive: true, force: true });
   });
 
+  it('a symlink with a temp-like name is left alone and its target survives', async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'lv-s3-outside-'));
+    const target = path.join(outside, 'precious.bin');
+    await touch(target, 400 * 24 * HOUR, 'do not delete');
+    const link = path.join(root, 'bkt', tmpName('linked.bin'));
+    await fs.symlink(target, link);
+    // age the link itself too: a young link would be skipped by the age floor and prove nothing
+    const old = new Date(Date.now() - 400 * 24 * HOUR);
+    await fs.lutimes(link, old, old);
+    const res = await cleanupStrayFiles(root, { maxAgeMs: 24 * HOUR });
+    expect(await exists(target)).toBe(true);
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true);
+    expect(res.removed).toBe(0);
+    await fs.rm(outside, { recursive: true, force: true });
+  });
+
+  it('a stale temp-named file inside the sidecar folder is not walked or removed', async () => {
+    const inside = path.join(
+      root,
+      'bkt',
+      '.lv-s3',
+      'meta',
+      tmpName('meta.json'),
+    );
+    await touch(inside, 400 * 24 * HOUR, '{}');
+    const res = await cleanupStrayFiles(root, { maxAgeMs: 24 * HOUR });
+    expect(await exists(inside)).toBe(true);
+    expect(res.removed).toBe(0);
+  });
+
   it('does not remove a directory that merely has a temp-like name', async () => {
     const dir = path.join(root, 'bkt', tmpName('dir'));
     await fs.mkdir(dir, { recursive: true });

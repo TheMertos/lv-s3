@@ -242,3 +242,5 @@ There are no GitHub Actions. Releases go through the owner's Jenkins (job `lv-s3
 ## License
 
 [MIT](LICENSE)
+
+> Migrating sealed objects to format 2: `POST /buckets/{name}/maintenance/reseal` (admin token) rewrites them one at a time and is safe to repeat. Do it only when 0.2.0 is no longer your rollback target.

@@ -15,6 +15,7 @@ import {
   ServiceUnavailableException,
   Res,
   Req,
+  HttpCode,
 } from '@nestjs/common';
 import { Response, Request } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -157,6 +158,42 @@ export class BucketsController {
       ip: resolveClientIp(req, req.ip),
     });
     return { name: bucket, allowActiveContentInline: dto.allowInline };
+  }
+
+  @Post(':name/maintenance/reseal')
+  @HttpCode(200)
+  @ApiOkResponse({
+    description:
+      'Counts: resealed, alreadyV2, changed (replaced while running, left as the client wrote it), failed (and up to 50 keys)',
+  })
+  @ApiNotFoundResponse()
+  async reseal(
+    @Req() req: AuthedRequest,
+    @Param('name') name: string,
+  ): Promise<{
+    resealed: number;
+    alreadyV2: number;
+    changed: number;
+    failed: number;
+    failures: string[];
+  }> {
+    const bucket = decodeURIComponent(name);
+    const result = await this.svc.resealBucket(bucket);
+    await this.audit.record({
+      action: 'BUCKET_RESEAL',
+      actorId: req.user.userId,
+      actorName: req.user.username ?? null,
+      resourceType: 'bucket',
+      resourceId: bucket,
+      metadata: {
+        resealed: result.resealed,
+        alreadyV2: result.alreadyV2,
+        changed: result.changed,
+        failed: result.failed,
+      },
+      ip: resolveClientIp(req, req.ip),
+    });
+    return result;
   }
 
   @Get(':name/objects/download')

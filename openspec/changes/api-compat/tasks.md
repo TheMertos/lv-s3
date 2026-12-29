@@ -14,11 +14,14 @@
 - [x] 2.3 Bounded XML parser and DeleteObjects (`common/delete-xml.ts` (21 unit tests, no DTD/entities, 1 MiB, 1000 keys))
 - [x] 2.4 `parseRanges`, multipart/byteranges (`common/multi-range.ts`)
 - [x] 2.5 Sealed format v2 reader/writer, version dispatch, `AT_REST_FORMAT_VERSION` (`common/sealed-v2.ts`; `AT_REST_FORMAT_VERSION` (default 1, rollback-safe))
-- [ ] 2.6 Ranged sealed read, reseal command (admin API)
+- [x] 2.6 Ranged sealed read, reseal command (admin API) (`POST /buckets/:name/maintenance/reseal`, `storage.service.ts` `resealObject`/`resealBucket`; e2e `test/reseal.e2e-spec.ts` 10 tests, red `api-compat/red-reseal.txt`, green `green-reseal-run3.txt`)
 
 ## 3. Verification
 - [ ] 3.1 Full suites green, saved
-- [ ] 3.2 Mutation checks: skip chunk MAC verify, skip per-key IAM in DeleteObjects
+- [x] 3.2 Mutation checks: skip chunk MAC verify, skip per-key IAM in DeleteObjects (`mutation-api-compat-v2.txt`, `mutation-iam-per-key.txt`; two single-layer survivors in sealed v2 are redundant by design, see design.md; temp-file guards `mutation-temp-files.txt` 5/5)
 - [ ] 3.3 Real clients: aws s3 ls/rm --recursive/sync --delete, boto3 list_objects + delete_objects, JS SDK, rclone purge, curl multi-range
 - [ ] 3.4 Browser: MP4 seeking (range) on a plain and on a sealed v2 bucket
 - [ ] 3.5 `openspec validate api-compat --strict`
+
+## 4. Found during review
+- [x] 4.1 Server temp files (`.<name>.lv-s3-<purpose>-<32 hex>.tmp`) are not objects: not listed (S3 v1/v2, admin browser), not readable or writable by key, not a copy source, swept with a folder (red `red-temp-files.txt`, `red-list-hides-temp-files.txt`; green `green-temp-files.txt`; mutations `mutation-temp-files.txt`)

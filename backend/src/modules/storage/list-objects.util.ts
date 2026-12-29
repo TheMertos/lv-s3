@@ -1,3 +1,4 @@
+import { isLvS3TempName } from '../../common/temp-names';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 
@@ -80,6 +81,8 @@ export async function walkBucketObjects(
     for (const e of entries) {
       if (e.name === opts.bucketMetaFilename || e.name.startsWith('.lv-s3'))
         continue;
+      // our own in-flight / crashed temporary files are not objects (directories with such a name are user data)
+      if (!e.isDirectory() && isLvS3TempName(e.name)) continue;
       const keyRel = rel ? `${rel}/${e.name}` : e.name;
       const keyS3 = keyRel.split(path.sep).join('/');
       const full = path.join(dir, e.name);

@@ -11,13 +11,19 @@ import {
   deriveAtRestKeys,
   isSealedBlobPrefix,
   logicalSizeFromSealedPrefix,
+  openVerifiedPlaintextReadStream,
   sealPlaintextFileToSealedFile,
 } from '../../common/object-at-rest';
 import { md5HexOfFile } from '../../common/file-md5';
 import { KeyedMutex } from '../../common/keyed-mutex';
+import { isLvS3TempName } from '../../common/temp-names';
 import { streamToFile } from '../../common/stream-to-file';
 import type { UploadPipeline } from '../../common/upload-pipeline';
-import { openSealedRange, sealPlaintextFileV2 } from '../../common/sealed-v2';
+import {
+  openSealedRange,
+  sealPlaintextFileV2,
+  sealedVersionOf,
+} from '../../common/sealed-v2';
 import { listFromKeys, type ListOptions, type ListResult } from './list-engine';
 import {
   normalizeContentEncoding,
@@ -505,6 +511,12 @@ export class StorageService {
     ) {
       throw new Error('Reserved key');
     }
+    // The server's own temporary files (in-flight or crashed uploads, copies, seals) are not objects: they can
+    // neither be read nor written by key, so half-written data is never served and a client key cannot collide
+    // with what the maintenance job sweeps.
+    if (isLvS3TempName(segments[segments.length - 1] ?? '')) {
+      throw new Error('Reserved key');
+    }
     const full = path.join(bucketDir, ...segments.filter((s) => s !== ''));
     if (full !== bucketDir && !full.startsWith(bucketDir + path.sep)) {
       throw new Error('Path escapes bucket');
@@ -707,6 +719,8 @@ export class StorageService {
       for (const e of entries) {
         if (e.name === BUCKET_META_FILENAME || e.name.startsWith('.lv-s3'))
           continue;
+        // our own in-flight / crashed temporary files are not objects (a directory with such a name is user data)
+        if (!e.isDirectory() && isLvS3TempName(e.name)) continue;
         const keyRel = rel ? `${rel}/${e.name}` : e.name;
         const full = path.join(dir, e.name);
         if (e.isDirectory()) {
@@ -1040,6 +1054,135 @@ export class StorageService {
     }
   }
 
+  /**
+   * Rewrites one v1 sealed object as v2 (seekable chunk MACs) without changing what clients see.
+   *
+   * Steps: (1) verify and decrypt the old file into a private plaintext temp file (a corrupted object throws here
+   * and is left untouched); (2) seal that as v2 into a sibling temp file; (3) under the per-key lock re-stat the
+   * original and publish only if size and mtime are still what step 1 saw, pinning the pre-reseal ETag to the new
+   * file in the sidecar so `If-Match` and multipart `md5-N` ETags keep working; (4) clean up both temp files.
+   * The expensive steps run OUTSIDE the lock; a concurrent PUT therefore wins and the reseal reports 'changed'.
+   * A crash at any point leaves either the old object or the new one, never a mixture (rename is atomic); the only
+   * window is between the rename and the sidecar write, where the ETag falls back to the MD5 of the file (cosmetic).
+   * @returns 'resealed', 'alreadyV2' (nothing to do) or 'changed' (replaced while being resealed; nothing published)
+   */
+  async resealObject(
+    bucket: string,
+    key: string,
+    hooks?: { afterSeal?: () => Promise<void> },
+  ): Promise<'resealed' | 'alreadyV2' | 'changed'> {
+    const full = this.resolveSafe(bucket, key);
+    const before = await fs.stat(full);
+    if (!before.isFile()) throw new Error('Not a file');
+    const version = await sealedVersionOf(full);
+    if (version === 2) return 'alreadyV2';
+    if (version !== 1) throw new Error('Object is not a sealed v1 object');
+
+    const master = this.config.getOrThrow<string>('MASTER_ENCRYPTION_KEY');
+    const { encKey, macKey } = deriveAtRestKeys(master, bucket);
+    const plainTemp = uniqueSiblingTempPath(full, 'reseal');
+    const sealedTemp = uniqueSiblingTempPath(full, 'sealed');
+    try {
+      const opened = await openVerifiedPlaintextReadStream(
+        full,
+        encKey,
+        macKey,
+      );
+      // bounded by the size the sealed header declares (and the MAC has just verified)
+      await streamToFile(opened.stream, plainTemp, opened.size);
+      await sealPlaintextFileV2(plainTemp, sealedTemp, encKey, macKey);
+      if (hooks?.afterSeal) await hooks.afterSeal();
+
+      return await this.keyLock.run(`${bucket}/${key}`, async () => {
+        const now = await fs.stat(full).catch(() => undefined);
+        if (
+          !now ||
+          now.size !== before.size ||
+          Math.abs(now.mtimeMs - before.mtimeMs) >= 1
+        ) {
+          return 'changed' as const;
+        }
+        // The ETag clients know: the recorded one while it is still bound to this very file, else the MD5 of it.
+        const meta = await this.readObjectMeta(bucket, key);
+        const etag = await this.etagFor(full, before, meta);
+        await fs.rename(sealedTemp, full);
+        const after = await fs.stat(full);
+        await this.writeObjectMeta(bucket, key, {
+          ...meta,
+          etag,
+          etagFor: { size: after.size, mtimeMs: after.mtimeMs },
+        });
+        return 'resealed' as const;
+      });
+    } finally {
+      await Promise.all([
+        fs.unlink(plainTemp).catch(() => {}),
+        fs.unlink(sealedTemp).catch(() => {}),
+      ]);
+    }
+  }
+
+  /**
+   * Every object key of a bucket in key order, paged through the normal walker with a stat-only entry reader
+   * (no MD5 of the file, which would read every object once more).
+   */
+  private async listAllKeys(bucket: string): Promise<string[]> {
+    const base = this.bucketPath(bucket);
+    const keys: string[] = [];
+    let startAfter: string | undefined;
+    for (;;) {
+      const page = await walkBucketObjects(
+        base,
+        { maxKeys: 1000, startAfter, bucketMetaFilename: BUCKET_META_FILENAME },
+        async (fullPath) => {
+          const st = await fs.stat(fullPath);
+          return { size: st.size, mtime: st.mtime, etag: '' };
+        },
+      );
+      for (const o of page.objects) keys.push(o.key);
+      if (!page.isTruncated || page.objects.length === 0) break;
+      startAfter = page.objects[page.objects.length - 1].key;
+    }
+    return keys;
+  }
+
+  /**
+   * Reseals every v1 object of an encrypt-at-rest bucket, one at a time. Restartable: objects that are already v2
+   * are counted and skipped, a failure of one object (for example corruption) is counted and does not stop the rest.
+   */
+  async resealBucket(bucket: string): Promise<{
+    resealed: number;
+    alreadyV2: number;
+    changed: number;
+    failed: number;
+    failures: string[];
+  }> {
+    const out = {
+      resealed: 0,
+      alreadyV2: 0,
+      changed: 0,
+      failed: 0,
+      failures: [] as string[],
+    };
+    const keys = await this.listAllKeys(bucket);
+    for (const key of keys) {
+      try {
+        const r = await this.resealObject(bucket, key);
+        if (r === 'resealed') out.resealed++;
+        else if (r === 'alreadyV2') out.alreadyV2++;
+        else out.changed++;
+      } catch (e) {
+        out.failed++;
+        // keys are not secrets, error text can name paths: report the key only
+        if (out.failures.length < 50) out.failures.push(key);
+        this.logger.warn(
+          `reseal failed for ${bucket}/${key}: ${(e as Error).name}`,
+        );
+      }
+    }
+    return out;
+  }
+
   async getObjectStream(
     bucket: string,
     key: string,
@@ -1152,7 +1295,12 @@ export class StorageService {
     const entries = await fs.readdir(full, { withFileTypes: true });
     const ignore = new Set(['.DS_Store', 'Thumbs.db', BUCKET_META_FILENAME]);
     for (const e of entries) {
-      if (e.name.startsWith('.lv-s3') || ignore.has(e.name)) {
+      if (
+        e.name.startsWith('.lv-s3') ||
+        ignore.has(e.name) ||
+        // a crashed upload's temp file is not an object: it must not keep a folder alive
+        (!e.isDirectory() && isLvS3TempName(e.name))
+      ) {
         await fs.unlink(path.join(full, e.name)).catch(() => {});
         continue;
       }
