@@ -177,7 +177,18 @@ export class BucketsController {
     const baseName = k.split('/').pop() || 'download';
     const safe =
       baseName.replace(/[^\w.\-()+@]/g, '_').slice(0, 200) || 'download';
-    res.setHeader('Content-Type', 'application/octet-stream');
+    // The resolved type (stored, extension, magic bytes) instead of a blanket octet-stream. The response is always an
+    // attachment (it is a download), nosniff stops a browser from re-guessing, and active content (HTML, SVG, ...)
+    // additionally gets the sandbox policy so it cannot run on the admin origin even if someone opens it.
+    const resolved = await this.svc.resolveDownloadType(
+      bucket,
+      decodeURIComponent(k),
+    );
+    res.setHeader('Content-Type', resolved.contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (resolved.active) {
+      res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+    }
     res.setHeader('Content-Length', String(size));
     res.setHeader('Last-Modified', mtime.toUTCString());
     res.setHeader(

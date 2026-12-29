@@ -1,10 +1,15 @@
 import {
+  OCTET_STREAM,
+  chooseStoredContentType,
+  isActiveContentType,
+  withDefaultCharset,
+} from '../../common/content-type';
+import {
   Injectable,
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
 import { StorageService } from '../storage/storage.service';
-import { chooseStoredContentType } from '../../common/content-type';
 
 /**
  * Lists buckets with visibility; updates public/private; admin file browser ops.
@@ -195,6 +200,34 @@ export class BucketsService {
     } catch {
       throw new NotFoundException('Object not found');
     }
+  }
+
+  /**
+   * Content type for the admin download of one object, resolved like the S3 port does: the stored type when it
+   * is specific, else the key extension, else the magic bytes of the first 4 KiB, else octet-stream. The admin
+   * download is always an attachment; `active` tells the caller to add the sandbox policy as well.
+   */
+  async resolveDownloadType(
+    bucket: string,
+    key: string,
+  ): Promise<{ contentType: string; active: boolean }> {
+    const k = key.replace(/^\/+/, '');
+    const stored = await this.storage
+      .readObjectMeta(bucket, k)
+      .catch(() => ({}));
+    const prefix = await this.storage
+      .peekObjectPrefix(bucket, k, 4096)
+      .catch(() => undefined);
+    const type =
+      chooseStoredContentType(
+        (stored as { contentType?: string }).contentType,
+        k,
+        prefix,
+      ) ?? OCTET_STREAM;
+    return {
+      contentType: withDefaultCharset(type),
+      active: isActiveContentType(type),
+    };
   }
 
   /**
