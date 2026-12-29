@@ -24,6 +24,7 @@ import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { S3HealthMiddleware } from './modules/health/s3-health.middleware';
 import { HealthService } from './modules/health/health.service';
 import { S3HardeningMiddleware } from './modules/s3-api/s3-hardening.middleware';
+import { AccessLogMiddleware } from './modules/s3-api/access-log.middleware';
 
 @Module({
   imports: [
@@ -57,6 +58,7 @@ import { S3HardeningMiddleware } from './modules/s3-api/s3-hardening.middleware'
     BrowserRedirectMiddleware,
     S3HardeningMiddleware,
     S3HealthMiddleware,
+    AccessLogMiddleware,
     HealthService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_FILTER, useClass: S3ExceptionFilter },
@@ -65,6 +67,7 @@ import { S3HardeningMiddleware } from './modules/s3-api/s3-hardening.middleware'
 export class S3AppModule implements NestModule {
   configure(c: MiddlewareConsumer) {
     c.apply(
+      AccessLogMiddleware,
       S3HardeningMiddleware,
       S3HealthMiddleware,
       BrowserRedirectMiddleware,
