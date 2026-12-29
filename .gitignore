@@ -93,3 +93,6 @@ docs/*
 *.mov
 *.wmv
 .ci-results/
+
+# scratch data of the interop test server
+.interop/

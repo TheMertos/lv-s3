@@ -39,3 +39,10 @@ Publishing multi-arch images to Docker Hub SHALL NOT be restored in this release
 #### Scenario: Pipeline
 - **WHEN** the Jenkins job runs
 - **THEN** it pushes only to the in-cluster registry
+
+### Requirement: Only Signature Version 4 is supported
+The server SHALL authenticate requests with AWS Signature Version 4 only; SigV2 (`AWSAccessKeyId`/`Signature`/`Expires` query authentication or `Authorization: AWS key:sig`) MUST be refused with `403 AccessDenied`, and the documentation SHALL tell boto3 users to set `signature_version='s3v4'` for presigned URLs.
+
+#### Scenario: SigV2 presigned URL
+- **WHEN** a client presigns a URL with the legacy SigV2 scheme (the boto3 default for us-east-1 without `s3v4`)
+- **THEN** the response is 403 `AccessDenied`

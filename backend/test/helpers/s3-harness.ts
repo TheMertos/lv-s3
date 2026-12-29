@@ -50,6 +50,8 @@ export type Harness = {
       expires?: number;
       expiresRaw?: string;
       extra?: Record<string, string>;
+      style?: 'js' | 'boto3';
+      querySha256?: string;
     },
   ) => Promise<Res>;
   createBucket: (
@@ -174,6 +176,8 @@ export async function startHarness(
       expires: opts.expires,
       expiresRaw: opts.expiresRaw,
       signedAt: opts.signedAt,
+      style: opts.style,
+      querySha256: opts.querySha256,
     });
     return raw(method, `${p}?${q}`, { Host: host });
   };

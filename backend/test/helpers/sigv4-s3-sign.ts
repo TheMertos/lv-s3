@@ -80,6 +80,13 @@ export function presignQuery(params: {
   signedAt?: Date;
   /** Raw X-Amz-Expires value (e.g. 'abc'); overrides `expires`. */
   expiresRaw?: string;
+  /**
+   * Query style of the signer. `js` (default) puts X-Amz-Content-Sha256=UNSIGNED-PAYLOAD in the query like
+   * the AWS SDK for JavaScript; `boto3` omits it like boto3 and aws-cli. Both sign UNSIGNED-PAYLOAD.
+   */
+  style?: 'js' | 'boto3';
+  /** Value for X-Amz-Content-Sha256 in the query (js style) instead of UNSIGNED-PAYLOAD; signature stays over UNSIGNED-PAYLOAD. */
+  querySha256?: string;
 }): string {
   const enc = (v: string) =>
     encodeURIComponent(v).replace(
@@ -98,7 +105,9 @@ export function presignQuery(params: {
     'X-Amz-Date': amzDate,
     'X-Amz-Expires': params.expiresRaw ?? String(params.expires ?? 300),
     'X-Amz-SignedHeaders': 'host',
-    'X-Amz-Content-Sha256': 'UNSIGNED-PAYLOAD',
+    ...(params.style === 'boto3'
+      ? {}
+      : { 'X-Amz-Content-Sha256': params.querySha256 ?? 'UNSIGNED-PAYLOAD' }),
   };
   const canonicalQuery = Object.keys(q)
     .sort()

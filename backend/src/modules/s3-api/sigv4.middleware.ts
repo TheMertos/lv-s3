@@ -206,12 +206,16 @@ export class SigV4Middleware implements NestMiddleware {
       canonicalHeaders += `${h}:${val.trim().replace(/\s+/g, ' ')}\n`;
     }
     const signedHeadersStr = [...signedHeadersList].sort().join(';');
-    /** S3 presigned URLs (SDK) use X-Amz-Content-Sha256=UNSIGNED-PAYLOAD in query → canonical request line 6 */
+    /**
+     * The payload line of a presigned (query-authenticated) S3 request is always UNSIGNED-PAYLOAD. The AWS SDK
+     * for JavaScript also adds X-Amz-Content-Sha256=UNSIGNED-PAYLOAD to the query, boto3 and aws-cli do not;
+     * both sign the same payload line. If the parameter is present it is just another signed query value.
+     */
+    const queryPayload = url.searchParams.get('X-Amz-Content-Sha256');
     const payloadHash =
-      url.searchParams.get('X-Amz-Content-Sha256') === 'UNSIGNED-PAYLOAD'
-        ? 'UNSIGNED-PAYLOAD'
-        : (req.headers['x-amz-content-sha256'] as string) ||
-          'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+      queryPayload && /^(UNSIGNED-PAYLOAD|[0-9a-f]{64})$/.test(queryPayload)
+        ? queryPayload
+        : 'UNSIGNED-PAYLOAD';
     const canonicalRequest = [
       method,
       canonicalUri,
