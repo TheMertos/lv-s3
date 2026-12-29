@@ -6,8 +6,8 @@ async function connect(tok) {
   await c.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${tok}` } } }));
   return c;
 }
-const ro = await connect('SmokeReadToken_0123456789abcdefghijkl');
-const ad = await connect('SmokeAdminToken_0123456789abcdefghijk');
+const ro = await connect(process.env.RO);
+const ad = await connect(process.env.AD);
 const rt = (await ro.listTools()).tools, at = (await ad.listTools()).tools;
 console.log('read tools', rt.length, 'admin tools', at.length);
 console.log('schemas contain secret fields:', /secret|password/i.test(JSON.stringify(at.map(t => t.inputSchema))));

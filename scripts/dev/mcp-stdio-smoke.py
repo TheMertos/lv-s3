@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Raw JSON-RPC smoke over stdio: run inside the dev container (node + built dist). Prints tool count, checks stdout purity."""
-import json, subprocess, os, sys, tempfile
+import json, subprocess, os, sys, tempfile, secrets
 d = tempfile.mkdtemp()
 env = dict(os.environ, DATABASE_PATH=d+'/db.sqlite', STORAGE_ROOT=d+'/s', TYPEORM_SYNC='true', NODE_ENV='test',
-  JWT_ACCESS_SECRET='smoke-access-secret-min-32-characters!', MASTER_ENCRYPTION_KEY='0123456789abcdef'*4,
-  ADMIN_BOOTSTRAP_USERNAME='admin', ADMIN_BOOTSTRAP_PASSWORD='SmokeHarnessPassw0rd!Long', MIN_FREE_BYTES='0', MCP_STDIO_CLASS='admin')
+  JWT_ACCESS_SECRET=secrets.token_hex(24), MASTER_ENCRYPTION_KEY=secrets.token_hex(32),
+  ADMIN_BOOTSTRAP_USERNAME='admin', ADMIN_BOOTSTRAP_PASSWORD=secrets.token_urlsafe(24), MIN_FREE_BYTES='0', MCP_STDIO_CLASS='admin')
 os.makedirs(d+'/s')
 p = subprocess.Popen(['node','dist/mcp-stdio.js'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
 def rpc(m):

@@ -4,3 +4,6 @@ d490887e42507dd157aea3d4c23e05bb917b9c13:backend/src/modules/maintenance/stray-f
 6b258c71247b92d238106fda04bdc5aebf3a970f:backend/.env.example:generic-api-key:16
 6b258c71247b92d238106fda04bdc5aebf3a970f:backend/src/config/validate-env.ts:generic-api-key:9
 6b258c71247b92d238106fda04bdc5aebf3a970f:e2e/start-backend.sh:generic-api-key:13
+7b95b0cc5eb4ce8cb612874484eb8894a2424c53:scripts/dev/mcp-stdio-smoke.py:generic-api-key:6
+7b95b0cc5eb4ce8cb612874484eb8894a2424c53:scripts/dev/mcp-http-smoke.sh:curl-auth-header:15
+7b95b0cc5eb4ce8cb612874484eb8894a2424c53:scripts/dev/mcp-http-smoke.sh:generic-api-key:6
