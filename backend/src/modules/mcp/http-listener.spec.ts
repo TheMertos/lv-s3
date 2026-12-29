@@ -203,6 +203,29 @@ describe('MCP HTTP listener', () => {
       expect(r.status).toBe(403);
     });
 
+    it('a duplicated Host header is refused even when the first one is allowed (Node would silently drop the second)', async () => {
+      const { app } = build();
+      const addr = await listen(app);
+      try {
+        const body = JSON.stringify(INIT);
+        const status = await rawRequest(addr.port, [
+          'POST /mcp HTTP/1.1',
+          'Host: 127.0.0.1:9100',
+          'Host: evil.example',
+          `Authorization: Bearer ${RO}`,
+          'Content-Type: application/json',
+          'Accept: application/json, text/event-stream',
+          `Content-Length: ${body.length}`,
+          'Connection: close',
+          '',
+          body,
+        ]);
+        expect(status).toBe(403);
+      } finally {
+        addr.close();
+      }
+    });
+
     it('a request without a valid token and with a bad Host does not count as a failed login', async () => {
       const { app, deps } = build();
       for (let i = 0; i < 10; i++) await post(app, { Host: 'evil.example' });
