@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0
+
+Why a minor version: additive. A new, optional MCP server (stdio and Tailscale-only Streamable HTTP) lets an AI agent operate lv-s3. Nothing changes for S3 clients or the admin console unless you enable it. **One additive database migration** (`mcp_approvals`, `mcp_secret_claims`: new tables only, nothing existing is altered), so a 0.3.0 or 0.2.0 image still runs on the migrated database. See `docs/mcp.md` and the threat model in `SECURITY.md`.
+
+### Added
+- **MCP server with 36 tools**: 12 read, 8 single-step writes (always private buckets, bounded puts, presign), 16 in eight `_prepare` / `_execute` pairs for everything destructive or exposure-changing (delete bucket, delete objects or a prefix, public read on, inline active content on, create / delete / change the scope of / rotate a service account). A `_prepare` call changes nothing and returns a single-use approval id (5 minutes, bound to the token and the exact payload, stored hashed, consumed atomically) plus a summary a human must read.
+- **Transports**: `node dist/mcp-stdio.js`, and a Streamable HTTP listener on its own port (`MCP_HTTP_PORT`, off by default) with Bearer tokens of class read, write or admin (constant-time compare, at least 32 characters, token file with live reload and revocation, per-address lockout, Host and Origin allow-lists, body and batch limits, no sessions). The process refuses to start an HTTP listener without a token. There is no public route: the deploy overlay adds a ClusterIP Service only.
+- **Service-account secrets never travel through MCP**: create and rotate return an access key id and a one-time claim; a human redeems it once with `POST /service-accounts/claims/{id}/redeem` on the admin API.
+- Audit rows for every call and approval event (actor `mcp`, token id, never a token or arguments), `lvs3_mcp_*` metrics.
+- `deploy/k8s/corenty-mcp/` (opt-in overlay: ClusterIP Service, token Secret mount, NetworkPolicy proposal), `scripts/security/` (guard mutation harness, manifest check, SBOM and licence summary), `scripts/dev/mcp-*-smoke.*`.
+
+### Security
+- Pod hardening in `deployment.yaml`: RuntimeDefault seccomp, no privilege escalation, all capabilities dropped except the five the root entrypoint needs, no service-account token, CPU limit. `runAsNonRoot` stays unset (documented exception: the entrypoint chowns the data volume first).
+- `npm audit fix` on both lockfiles: frontend 0 vulnerabilities, backend high or critical 18 down to 11 (rest documented with a review date in `SECURITY.md`).
+- Testing of the MCP layer (fuzzing, auth bypass, traversal, SSRF, replay and forgery, race, exhaustion, prompt-injection drill, guard mutation checks) was done by the project itself; it is not independent, audited, penetration-tested or certified.
+
+### Rolling back
+Roll back with `kubectl set image` to the previous digest. The two new tables stay in the database and are ignored by older versions. Remove the MCP overlay first if it was applied (an older image ignores the MCP variables).
+
 ## 0.3.0
 
 Why a minor version: new, user-visible behaviour (uploads from current SDKs, CopyObject, bulk delete, multi-range, long presigned URLs) without a breaking API change. **No database migration, and the object metadata sidecar keeps every 0.2.0 key**: a 0.2.0 image still runs on data written by 0.3.0 (rollback is `kubectl set image`). Objects sealed by 0.2.0 stay readable and new sealed objects are still written in the 0.2.0 format unless you opt in (see Changed).

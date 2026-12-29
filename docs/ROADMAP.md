@@ -7,7 +7,7 @@ Roadmaps, plans and tasks of this project are managed with **OpenSpec** (`opensp
 - Validate: `openspec validate --all --strict`.
 
 The gaps that were listed here for 0.2.0 are tracked in the changes `upload-integrity`, `object-metadata`, `api-compat`,
-`presign-and-clock` and `robustness`; the release itself in `release-0-3-0`.
+`presign-and-clock` and `robustness`; the release itself in `release-0-3-0`. The MCP server (0.4.0) is the change `mcp-server`, its load and abuse runs `load-and-abuse-tests`.
 
 ## Deliberately not planned
 

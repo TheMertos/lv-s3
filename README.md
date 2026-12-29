@@ -226,6 +226,10 @@ Limits: `S3_MAX_SINGLE_PUT_BYTES` caps a non-multipart upload (default 100 MiB, 
 
 Operations: `GET /health` and `GET /health/ready` on the S3 port (no credentials; `ready` is `503` while the pod drains on SIGTERM or when free space is below `MIN_FREE_BYTES`), `GET /metrics` on the admin port (Prometheus text, `METRICS_TOKEN` bearer or loopback only), one JSON access line per request on stdout (no query string, no headers), `x-amz-request-id` on every answer, a maintenance job that aborts multipart uploads older than 7 days and removes stray temp files, and a graceful shutdown that lets running downloads and uploads finish.
 
+## MCP server for AI agents (0.4.0, optional)
+
+An AI agent can operate lv-s3 through MCP: `node dist/mcp-stdio.js` (local, stdio) or a Bearer-token Streamable HTTP listener on its own port (`MCP_HTTP_PORT`, off by default, never exposed by the public ingress). 36 tools cover buckets, objects, public-read and inline-content switches, service accounts, presigned links and read-only usage, audit and status. Everything destructive or exposure-changing is a **two-step approval**: `_prepare` changes nothing and returns a short-lived, single-use approval id plus a summary for a human; `_execute` acts only on that id. Service-account secrets are never returned through MCP (a human redeems a one-time claim on the admin API). Read `docs/mcp.md` for setup and `SECURITY.md` for the threat model, including what this does not protect against (a prompt-injected agent that lies about the summary).
+
 ## Releases
 
 There are no GitHub Actions. Releases go through the owner's Jenkins (job `lv-s3-main`, `Jenkinsfile`): tests, then a Kaniko build of `backend/Dockerfile` into the cluster registry as `corenty/lv-s3:<version>`, `<version>-<sha12>` and `latest`; the deploy to the Corenty namespace is digest-pinned (`deploy/k8s/corenty`). Bump the version in `package.json`, `backend/package.json` and `frontend/package.json`, update `CHANGELOG.md`, push to `main`, run the job. Publishing to Docker Hub or creating a GitHub Release is a manual step of the owner (`docker pull` the registry image, retag, push).
