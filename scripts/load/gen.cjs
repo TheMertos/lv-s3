@@ -259,6 +259,7 @@ PHASES.slow = async () => {
   await init();
   const N = +(opt.n || 2000), holdSec = +(opt.hold || 120);
   const base = facts(); log(`baseline fds=${base.fds} rss=${base.rssMiB.toFixed(0)}MiB`);
+  if (opt.only !== 'halfopen') {
   // 1. slowloris: N connections, one header byte every 10 s
   const socks = []; let closedByServer = 0;
   for (let i = 0; i < N; i++) {
@@ -273,11 +274,12 @@ PHASES.slow = async () => {
   log(`SLOWLORIS ${N} conns held ${holdSec}s: health ${summary(hl)} non200=${nonOk} fds during=${mid.fds} closedByServerSoFar=${closedByServer}`);
   clearInterval(iv); socks.forEach((s) => s.destroy());
   await sleep(60000); const after = facts(); log(`60 s after the attack: fds=${after.fds} (baseline ${base.fds}) rss=${after.rssMiB.toFixed(0)}MiB`);
+  }
   // 2. half-open: connect, send nothing
   const ho = []; let hoClosed = 0;
   for (let i = 0; i < N; i++) { const s = net.connect(S3P, '127.0.0.1'); s.on('error', () => {}); s.on('close', () => hoClosed++); ho.push(s); if (i % 200 === 199) await sleep(50); }
   const h2 = []; const t1 = Date.now(); while (Date.now() - t1 < 60000) { const r = await raw(S3P, 'GET', '/health/ready', {}); h2.push(r.ms); await sleep(500); }
-  log(`HALF-OPEN ${N} conns 60s: health ${summary(h2)} closedByServer=${hoClosed}/${N}`);
+  log(`HALF-OPEN ${N} conns 60s: health ${summary(h2)} closedByServer=${hoClosed}/${N} fdsAtEnd=${facts().fds}`);
   ho.forEach((s) => s.destroy()); await sleep(10000);
   // 3. 1 MiB header block
   const r = await new Promise((res) => { const s = net.connect(S3P, '127.0.0.1'); let out = ''; s.on('data', (d) => (out += d)); s.on('error', () => res('connection error/closed')); s.on('close', () => res(out.split('\r\n')[0] || 'closed without reply')); s.write(`GET / HTTP/1.1\r\nHost: x\r\nX-Big: ${'a'.repeat(1 << 20)}\r\n\r\n`); });
@@ -367,6 +369,119 @@ PHASES.spoof = async () => {
     await Promise.all(Array.from({ length: 20 }, async () => { while (q2.length) { const i = q2.pop(); rs2.push(await hit(`198.51.100.${i % 200 + 1}`)); } }));
     const c2 = count(rs2); log(`200 distinct real addresses x 10 requests: ${JSON.stringify(c2)}; throttled=${(c2['429'] || 0) + (c2['503'] || 0)} (expected 0)`);
   }
+};
+
+
+// ---- MCP ----
+const mcpTokens = () => Object.fromEntries(T.LOAD_MCP_TOKENS.split(';').map((x) => { const [id, k, t] = x.split(':'); return [k, { id, token: t }]; }));
+const rpc = (token, body, { port = MCPP, headers = {}, timeout = 60000, ag } = {}) => {
+  const b = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  return raw(port, 'POST', '/mcp', { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'content-length': b.length, ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers }, b, { timeout, ag });
+};
+const toolCall = (token, name, args = {}, id = 1) => rpc(token, { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+const toolBody = (r) => { try { const j = JSON.parse(r.body.toString()); return JSON.parse(j.result.content[0].text); } catch { return null; } };
+const cpuPct = async (fn) => { const a = facts(); const t0 = Date.now(); const out = await fn(); const b = facts(); return { out, cpu: (((b.cpuTicks - a.cpuTicks) / 100) / ((Date.now() - t0) / 1000)) * 100 }; };
+
+PHASES.mcpsessions = async () => {
+  await init(); await ensureBucket('load-r'); const tk = mcpTokens();
+  const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+  const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
+  const N = +(opt.n || 100), dur = +(opt.dur || 60); const base = facts(); const s = sampler(1000);
+  const clients = []; let initFail = 0;
+  for (let i = 0; i < N; i++) { try { const c = new Client({ name: `s${i}`, version: '1' }); await c.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${MCPP}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${tk.read.token}` } } })); clients.push(c); } catch { initFail++; } }
+  const lat = []; const latExec = []; const errs = {}; let ops = 0; const end = Date.now() + dur * 1000;
+  await Promise.all(clients.map(async (c, i) => { while (Date.now() < end) { for (const [n, a] of [['bucket_list', {}], ['object_list', { bucket: 'load-r', prefix: 'o/', limit: 50 }]]) { const t0 = Date.now(); try { const r = await c.callTool({ name: n, arguments: a }); if (r.isError) { const k = JSON.parse(r.content[0].text).error.code; errs[k] = (errs[k] || 0) + 1; } else latExec.push(Date.now() - t0); } catch (e) { errs[e.code || e.message.slice(0, 40)] = (errs[e.code || e.message.slice(0, 40)] || 0) + 1; } lat.push(Date.now() - t0); ops++; } } }));
+  await Promise.all(clients.map((c) => c.close().catch(() => {}))); const f = s.stop(); await sleep(5000);
+  log(`MCP ${N} sessions x ${dur}s: initFailures=${initFail} calls=${ops} (${(ops / dur).toFixed(0)}/s) all ${summary(lat)}; executed (not rate_limited) ${summary(latExec)} errorsByCode=${JSON.stringify(errs)} rssMax=${Math.max(...f.map((x) => x.rssMiB)).toFixed(0)}MiB fds before=${base.fds} after=${facts().fds}`);
+};
+
+PHASES.mcpflood = async () => {
+  const tk = mcpTokens(); const total = +(opt.total || 5000);
+  const lim = (await raw(MCPP, 'GET', '/x', {})).status; // unauthenticated probe, expected 401
+  const res = { ok: 0, limited: 0, other: {} }; const q = Array.from({ length: total }, (_, i) => i); const t0 = Date.now();
+  const { cpu } = await cpuPct(async () => { await Promise.all(Array.from({ length: 50 }, async () => { while (q.length) { q.pop(); const r = await toolCall(tk.read.token, 'health'); const b = toolBody(r); if (b && b.ok !== undefined) res.ok++; else if (b?.error?.code === 'rate_limited') res.limited++; else res.other[r.status] = (res.other[r.status] || 0) + 1; } })); });
+  log(`unauthenticated probe=${lim}; ${total} calls in ${((Date.now() - t0) / 1000).toFixed(1)}s by one token: executed=${res.ok} rate_limited=${res.limited} other=${JSON.stringify(res.other)} serverCPU=${cpu.toFixed(0)}% of one core (limit configured: ${opt.limit || '120'}/min)`);
+};
+
+PHASES.mcphuge = async () => {
+  const tk = mcpTokens(); const base = facts();
+  const big = Buffer.alloc(50 << 20, 97); const r1 = await rpc(tk.read.token, Buffer.concat([Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"health","arguments":{"x":"'), big, Buffer.from('"}}}')]));
+  const deep = '['.repeat(10000) + ']'.repeat(10000); const r2 = await rpc(tk.read.token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"health","arguments":{"a":${deep}}}}`);
+  const arr = '[' + '0,'.repeat(100000) + '0]'; const r3 = await rpc(tk.read.token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"health","arguments":{"a":${arr}}}}`);
+  const r4 = await toolCall(tk.admin.token, 'object_put_text', { bucket: 'load-r', key: 'x', text: 'y'.repeat(900000) });
+  const f = facts(); await sleep(3000); const alive = (await rpc(tk.read.token, { jsonrpc: '2.0', id: 1, method: 'ping' })).status;
+  log(`50 MiB body: status=${r1.status || r1.err}; 10000-level nesting: status=${r2.status} body=${r2.body?.toString().slice(0, 80)}; 100000-element array: status=${r3.status} code=${toolBody(r3)?.error?.code}; 900 KB text put: status=${r4.status} code=${toolBody(r4)?.error?.code}; rss ${base.rssMiB.toFixed(0)} -> ${f.rssMiB.toFixed(0)} MiB (growth ${(f.rssMiB - base.rssMiB).toFixed(0)}, limit 50); alive=${alive}`);
+};
+
+PHASES.mcpapprovals = async () => {
+  const tk = mcpTokens(); const n = +(opt.n || 10000); const base = facts(); const codes = {};
+  await init(); await ensureBucket('load-apr');
+  const q = Array.from({ length: n }, (_, i) => i); const t0 = Date.now();
+  await Promise.all(Array.from({ length: 20 }, async () => { while (q.length) { q.pop(); const r = await toolCall(tk.admin.token, 'bucket_delete_prepare', { bucket: 'load-apr' }); const b = toolBody(r); const k = b?.approvalId ? 'ok' : b?.error?.code || `http${r.status}`; codes[k] = (codes[k] || 0) + 1; } }));
+  const rows = spawnSync('docker', ['exec', C, 'node', '-e', "const s=require('sqlite3');new s.Database('/data/lv-s3.db').get('select count(*) c from mcp_approvals',(e,r)=>console.log(e?'err':r.c))"]).stdout.toString().trim();
+  const f = facts(); log(`${n} bucket_delete_prepare in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${JSON.stringify(codes)}; mcp_approvals rows=${rows} (cap per token ${opt.cap || 20}); rss ${base.rssMiB.toFixed(0)} -> ${f.rssMiB.toFixed(0)} MiB`);
+};
+
+PHASES.mcpbig = async () => {
+  const tk = mcpTokens(); const t = async (name, args, tok = tk.admin.token) => { const t0 = Date.now(); const r = await toolCall(tok, name, args); return { ms: Date.now() - t0, b: toolBody(r), status: r.status }; };
+  const l = await t('object_list', { bucket: 'load-many', limit: 500 }); const u = await t('usage', {}); const p = await t('object_delete_prepare', { bucket: 'load-many', prefix: 'bulk/' });
+  log(`object_list(limit 500): ${l.ms} ms, keys=${l.b?.objects?.length ?? l.b?.items?.length ?? JSON.stringify(Object.keys(l.b || {}))}; usage: ${u.ms} ms ${JSON.stringify(u.b).slice(0, 160)}; object_delete_prepare on 80000 objects: ${p.ms} ms -> ${p.b?.error?.code || 'APPROVAL ISSUED'}`);
+};
+
+PHASES.mcpidle = async () => {
+  const base = facts(); const N = +(opt.n || 500); let closedPartial = 0, closedSilent = 0; const socks = []; const replies = {};
+  for (let i = 0; i < N; i++) { const s = net.connect(MCPP, '127.0.0.1'); s.on('error', () => {}); s.on('data', (d) => { const l = d.toString().split('\r\n')[0]; replies[l] = (replies[l] || 0) + 1; }); s.on('close', () => closedPartial++); s.write('POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n'); socks.push(s); }
+  for (let i = 0; i < N; i++) { const s = net.connect(MCPP, '127.0.0.1'); s.on('error', () => {}); s.on('close', () => closedSilent++); socks.push(s); }
+  await sleep(1000); const during = facts().fds;
+  for (const t of [20, 45, 70]) { await sleep(((t === 20 ? 19 : 25)) * 1000); log(`t=${t}s: partial-request connections closed=${closedPartial}/${N}, silent connections closed=${closedSilent}/${N}, fds=${facts().fds}`); }
+  log(`${N} partial + ${N} silent connections: fds baseline=${base.fds} during=${during}; server replies to partial requests=${JSON.stringify(replies)}`);
+  socks.forEach((s) => s.destroy()); await sleep(2000);
+};
+
+PHASES.mcpauth = async () => {
+  const tk = mcpTokens(); const total = +(opt.total || 20000); const c = {}; const q = Array.from({ length: total }, (_, i) => i); const t0 = Date.now();
+  const { cpu } = await cpuPct(async () => { await Promise.all(Array.from({ length: 50 }, async () => { while (q.length) { const i = q.pop(); const r = await rpc(`wrong-${i}-${'x'.repeat(30)}`, { jsonrpc: '2.0', id: 1, method: 'ping' }); c[r.status || r.err] = (c[r.status || r.err] || 0) + 1; } })); });
+  log(`${total} wrong-token requests in ${((Date.now() - t0) / 1000).toFixed(1)}s from one address: ${JSON.stringify(c)}; serverCPU=${cpu.toFixed(0)}% of one core`);
+  const v = await rpc(tk.read.token, { jsonrpc: '2.0', id: 1, method: 'ping' }); log(`valid token from the same (locked) address: ${v.status} (expected 429: the lockout is per address; the docker port mapping makes every client look like one address, so the cross-address case is proven by backend/src/modules/mcp/http-listener.spec.ts and not here)`);
+};
+
+// ---- soak and crash ----
+PHASES.soak = async () => {
+  await init(); await ensureBucket('load-soak'); const tk = mcpTokens();
+  const mins = +(opt.mins || 30), rate = +(opt.rate || 150), conc = 16;
+  const seed = Array.from({ length: 100 }, () => rnd(4096)); for (let i = 0; i < 100; i++) await s3('PUT', `/load-soak/o/${i}`, { body: seed[i] });
+  const end = Date.now() + mins * 60000; const win = []; const samples = []; const errs = {}; let ops = 0, bad = 0;
+  const per = (conc / rate) * 1000;
+  const wk = async (i) => { while (Date.now() < end) { const t0 = Date.now(); const k = Math.floor(Math.random() * 100); const x = Math.random(); const r = x < 0.7 ? await s3('GET', `/load-soak/o/${k}`) : x < 0.9 ? await s3('PUT', `/load-soak/w/${i}-${k}`, { body: seed[k] }) : x < 0.95 ? await s3('HEAD', `/load-soak/o/${k}`) : await s3('GET', '/load-soak?list-type=2&prefix=o/&max-keys=20'); ops++; win.push(r.ms); if (r.status >= 400 && r.status !== 404) { bad++; errs[r.status] = (errs[r.status] || 0) + 1; } const wait = per - (Date.now() - t0); if (wait > 0) await sleep(wait); } };
+  const mcpw = (async () => { while (Date.now() < end) { await toolCall(tk.read.token, 'bucket_list'); await sleep(2000); } })();
+  const smp = (async () => { while (Date.now() < end) { await sleep(10000); const f = facts(); const l = win.splice(0); samples.push({ t: (Date.now() - (end - mins * 60000)) / 1000, rss: f.rssMiB, fds: f.fds, p99: pct(l, 99), rps: l.length / 10 }); } })();
+  await Promise.all([...Array.from({ length: conc }, (_, i) => wk(i)), mcpw, smp]);
+  const slope = (xs, ys) => { const n = xs.length, mx = xs.reduce((a, b) => a + b) / n, my = ys.reduce((a, b) => a + b) / n; return xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / xs.reduce((a, x) => a + (x - mx) ** 2, 0); };
+  const xs = samples.map((x) => x.t / 3600);
+  log(`SOAK ${mins} min at ~${rate} req/s (about half of the ~300 req/s saturation), ${samples.length} samples every 10 s`);
+  log(`ops=${ops} errors(>=400 except 404)=${bad} ${JSON.stringify(errs)}`);
+  log(`RSS: first=${samples[0].rss.toFixed(0)} MiB last=${samples.at(-1).rss.toFixed(0)} MiB max=${Math.max(...samples.map((x) => x.rss)).toFixed(0)} MiB slope=${slope(xs, samples.map((x) => x.rss)).toFixed(1)} MiB/hour`);
+  log(`fds: first=${samples[0].fds} last=${samples.at(-1).fds} max=${Math.max(...samples.map((x) => x.fds))} slope=${slope(xs, samples.map((x) => x.fds)).toFixed(2)}/hour`);
+  const k = Math.max(1, Math.floor(samples.length / 10)); const m = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  log(`p99 first 10% mean=${m(samples.slice(0, k).map((x) => x.p99)).toFixed(1)} ms, last 10% mean=${m(samples.slice(-k).map((x) => x.p99)).toFixed(1)} ms; restarts=${dockerRestarts()}`);
+  fs.writeFileSync(path.join(REPORT_DIR, `soak-samples-${name}.json`), JSON.stringify(samples));
+};
+
+PHASES.crash = async () => {
+  await init(); await ensureBucket('load-cr'); const mode = opt.mode || 'term'; const n = 8, mib = +(opt.mib || 64);
+  const ups = Array.from({ length: n }, (_, i) => streamPut(`/load-cr/${mode}-${i}`, mib, i * 1000));
+  await sleep(+(opt.after || 700)); const t0 = Date.now();
+  spawnSync('docker', ['kill', '-s', mode === 'term' ? 'TERM' : 'KILL', C]);
+  const res = await Promise.all(ups);
+  const stopMs = (() => { for (let i = 0; i < 120; i++) { if (spawnSync('docker', ['inspect', '-f', '{{.State.Running}}', C]).stdout.toString().trim() === 'false') return Date.now() - t0; spawnSync('sleep', ['0.5']); } return -1; })();
+  log(`${mode.toUpperCase()} during ${n} concurrent ${mib} MiB uploads: container stopped after ${stopMs} ms; upload results=${JSON.stringify(res.map((r) => r.status || r.err))}`);
+  const tmpBefore = spawnSync('sh', ['-c', `find ${T.LOAD_MOUNT} -name '*.tmp' | wc -l`]).stdout.toString().trim();
+  spawnSync('docker', ['start', C]); for (let i = 0; i < 90; i++) { if ((await raw(ADP, 'GET', '/health/ready', {})).status === 200) break; await sleep(1000); }
+  await init(); let good = 0, absent = 0, wrong = 0, lostAck = 0;
+  for (let i = 0; i < n; i++) { const g = await streamGetHash(`/load-cr/${mode}-${i}`); if (g.status === 404) absent++; else if (g.status === 200 && g.sha === expectedSha(mib, i * 1000)) { good++; if (res[i].status !== 200) lostAck++; } else wrong++; }
+  const lst = await s3('GET', `/load-cr?list-type=2&prefix=${mode}-&max-keys=100`); const listed = (lst.body.toString().match(/<Key>/g) || []).length;
+  const acked = res.filter((r) => r.status === 200).length;
+  log(`after restart: acknowledged uploads=${acked}, intact (sha256 equal to the source)=${good} (of which ${lostAck} finished server-side but the client never got the answer), absent(404)=${absent}, WRONG OR PARTIAL=${wrong}, listed=${listed}; tmp files before restart=${tmpBefore}, after=${spawnSync('sh', ['-c', `find ${T.LOAD_MOUNT} -name '*.tmp' | wc -l`]).stdout.toString().trim()}; /health/ready=${(await raw(ADP, 'GET', '/health/ready', {})).status}`);
 };
 
 const target = PHASES[phase];
