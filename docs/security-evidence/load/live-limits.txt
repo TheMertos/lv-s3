@@ -1,0 +1,14 @@
+resources={"limits":{"memory":"1Gi"},"requests":{"cpu":"100m","memory":"256Mi"}}
+strategy=Recreate replicas=1
+pvc request=20Gi capacity=20Gi
+NODE_ENV=production
+TYPEORM_SYNC=false
+DATABASE_PATH=/data/lv-s3.db
+STORAGE_ROOT=/data/storage
+ADMIN_PORT=9001
+S3_PORT=9000
+LIFECYCLE_RUNNER_ENABLED=true
+S3_THROTTLE_LIMIT=60000
+S3_THROTTLE_TTL_MS=60000
+TRUST_PROXY=1
+note: the live pod has NO cpu limit; the load target is capped at 2 cores (spec)

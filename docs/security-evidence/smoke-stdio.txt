@@ -1,0 +1,5 @@
+server {'name': 'lv-s3', 'version': '0.4.0'}
+tools 36
+bucket_create {"name":"smoke-b","publicRead":false,"encryptAtRest":false}
+bucket_list {"untrusted":true,"buckets":[{"name":"smoke-b","publicRead":false,"encryptAtRest":false,"allowActiveContentInline":false}]}
+exit 0

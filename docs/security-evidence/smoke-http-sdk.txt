@@ -1,0 +1,11 @@
+read tools 12 admin tools 36
+schemas contain secret fields: false
+health_status {"ok":true,"draining":false,"checks":{"database":{"ok":true},"storage":{"ok":true,"freeBytes":71621259264}}}
+read token on gated tool: {"error":{"code":"forbidden_class","message":"this token class may not call this
+wrong token rejected
+--- anonymous / wrong token / bad host
+no token: 401
+bad host: 403
+S3 port /mcp: 403
+no token in process log
+exit after SIGTERM: 0

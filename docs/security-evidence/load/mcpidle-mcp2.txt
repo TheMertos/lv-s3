@@ -1,0 +1,5 @@
+t=20s: partial-request connections closed=500/500, silent connections closed=468/500, fds=24
+t=45s: partial-request connections closed=500/500, silent connections closed=468/500, fds=24
+t=70s: partial-request connections closed=500/500, silent connections closed=468/500, fds=24
+500 partial + 500 silent connections: fds baseline=24 during=536; server replies to partial requests={"HTTP/1.1 408 Request Timeout":480}
+DONE

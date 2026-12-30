@@ -1,0 +1,4 @@
+multipart 64x5MiB complete=200 sha256Equal=true bytes=335544320
+RSS peak=160MiB
+part files left=0 tmp files left=0
+DONE

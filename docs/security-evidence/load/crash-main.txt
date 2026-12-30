@@ -1,0 +1,3 @@
+KILL during 8 concurrent 64 MiB uploads: container stopped after 3568 ms; upload results=["ECONNRESET","ECONNRESET","ECONNRESET","ECONNRESET","ECONNRESET","ECONNRESET","ECONNRESET","ECONNRESET"]
+after restart: acknowledged uploads=0, intact (sha256 equal to the source)=6 (of which 6 finished server-side but the client never got the answer), absent(404)=2, WRONG OR PARTIAL=0, listed=6; tmp files before restart=6, after=6; /health/ready=200
+DONE

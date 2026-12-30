@@ -1,0 +1,180 @@
+# mutation check of the MCP security guards  (restored byte-identical with cmp: YES)
+
+SURVIVED  approval: token binding (in-memory check only) [expected: redundant]
+          Tests:       66 passed, 66 total
+SURVIVED  approval: token binding (DELETE predicate only) [expected: redundant]
+          Tests:       66 passed, 66 total
+KILLED    approval: token binding, BOTH layers
+          Tests:       2 failed, 64 passed, 66 total
+KILLED    approval: payload hash comparison removed
+          Tests:       11 failed, 55 passed, 66 total
+KILLED    approval: expiry check removed
+          Tests:       3 failed, 63 passed, 66 total
+KILLED    approval: single-winner (affected rows) check removed
+          Tests:       2 failed, 64 passed, 66 total
+KILLED    approval: pending cap removed
+          Tests:       2 failed, 64 passed, 66 total
+KILLED    approval: id format check removed
+          Tests:       1 failed, 65 passed, 66 total
+KILLED    approval: expired rows not purged on create
+          Tests:       1 failed, 65 passed, 66 total
+KILLED    approval: payload hash ignores values
+          Tests:       9 failed, 57 passed, 66 total
+KILLED    pairs: tool name dropped from the bound payload
+          Tests:       21 failed, 45 passed, 66 total
+KILLED    pairs: execute does not consume the approval
+          Tests:       23 failed, 43 passed, 66 total
+KILLED    pairs: live state comparison removed
+          Tests:       4 failed, 62 passed, 66 total
+KILLED    pairs: recompute failure does not become state_changed
+          Tests:       2 failed, 64 passed, 66 total
+KILLED    bucket delete: non-empty check removed
+          Tests:       3 failed, 63 passed, 66 total
+KILLED    object delete: empty prefix (whole bucket) guard removed
+          Tests:       1 failed, 65 passed, 66 total
+KILLED    object delete: exactly-one-of key/prefix guard removed
+          Tests:       1 failed, 65 passed, 66 total
+KILLED    object delete: count cap (too_many_objects) removed
+          Tests:       1 failed, 65 passed, 66 total
+KILLED    set public: sealed bucket allowed
+          Tests:       1 failed, 65 passed, 66 total
+KILLED    service account: secret returned in the create result
+          Tests:       1 failed, 65 passed, 66 total
+KILLED    service account: claim id stored in the clear
+          Tests:       1 failed, 65 passed, 66 total
+KILLED    service account: scope may be empty (unscoped)
+          Tests:       1 failed, 65 passed, 66 total
+KILLED    effects: BUCKET_DELETE audit not written
+          Tests:       1 failed, 65 passed, 66 total
+KILLED    effects: audit actorType not mcp
+          Tests:       1 failed, 65 passed, 66 total
+KILLED    registry: class check removed
+          Tests:       3 failed, 12 passed, 15 total
+KILLED    registry: rate limit removed
+          Tests:       2 failed, 13 passed, 15 total
+KILLED    registry: read-only does not remove mutating tools
+          Tests:       1 failed, 14 passed, 15 total
+KILLED    registry: strict schema not enforced (validation failure ignored, raw args passed on)
+          Tests:       1 failed, 14 passed, 15 total
+KILLED    registry: list ignores the class
+          Tests:       2 failed, 13 passed, 15 total
+KILLED    registry: internal error detail returned to the client
+          Tests:       1 failed, 14 passed, 15 total
+KILLED    registry: request arguments written to the audit row
+          Tests:       1 failed, 14 passed, 15 total
+KILLED    registry: unregistered tool name written to audit
+          Tests:       1 failed, 14 passed, 15 total
+KILLED    auth: early exit on first match
+          Tests:       2 failed, 29 passed, 31 total
+KILLED    auth: malformed header still matches (regex not enforced)
+          Tests:       1 failed, 30 passed, 31 total
+KILLED    config: minimum token length lowered
+          Tests:       1 failed, 30 passed, 31 total
+KILLED    read: sealed bucket refusal removed
+          Tests:       1 failed, 20 passed, 21 total
+SURVIVED  read: up-front size check only [expected: redundant]
+          Tests:       21 passed, 21 total
+KILLED    read: BOTH size nets (up-front + stream)
+          Tests:       3 failed, 18 passed, 21 total
+KILLED    read: binary returned as text (UTF-8 strictness removed)
+          Tests:       1 failed, 20 passed, 21 total
+KILLED    read: untrusted flag missing on object_get_text
+          Tests:       2 failed, 19 passed, 21 total
+KILLED    write: overwrite protection removed
+          Tests:       3 failed, 31 passed, 34 total
+KILLED    write: put size cap removed
+          Tests:       2 failed, 32 passed, 34 total
+KILLED    write: presign TTL cap removed
+          Tests:       1 failed, 33 passed, 34 total
+KILLED    write: presign account scope check removed
+          Tests:       1 failed, 33 passed, 34 total
+KILLED    write: presign disabled-account check removed
+          Tests:       1 failed, 33 passed, 34 total
+SURVIVED  write: executable block, explicit call only [expected: redundant]
+          Tests:       34 passed, 34 total
+KILLED    write: executable block, BOTH layers
+          Tests:       1 failed, 33 passed, 34 total
+KILLED    write: base64 canonical check removed
+          Tests:       1 failed, 33 passed, 34 total
+KILLED    write: copy onto itself allowed
+          Tests:       1 failed, 33 passed, 34 total
+KILLED    write: bucket_create accepts an existing bucket
+          Tests:       1 failed, 33 passed, 34 total
+KILLED    presign: wrong region in the key derivation
+          Tests:       3 failed, 5 passed, 8 total
+KILLED    presign: secret key appended to the URL
+          Tests:       4 failed, 4 passed, 8 total
+KILLED    presign: absolute expiry cap removed
+          Tests:       1 failed, 7 passed, 8 total
+KILLED    presign: origin validation removed
+          Tests:       1 failed, 7 passed, 8 total
+KILLED    validate: traversal segments allowed
+          Tests:       8 failed, 67 passed, 75 total
+KILLED    validate: control characters allowed
+          Tests:       14 failed, 61 passed, 75 total
+KILLED    validate: key byte limit removed
+          Tests:       3 failed, 72 passed, 75 total
+KILLED    validate: bucket IP-address names allowed
+          Tests:       1 failed, 74 passed, 75 total
+KILLED    validate: display escaping removed
+          Tests:       1 failed, 74 passed, 75 total
+KILLED    rate limiter: window never slides
+          Tests:       1 failed, 14 passed, 15 total
+KILLED    claims: single-winner (affected rows) check removed
+          Tests:       1 failed, 3 passed, 4 total
+KILLED    claims: expiry check removed
+          Tests:       1 failed, 3 passed, 4 total
+KILLED    claims: id format check removed
+          Tests:       1 failed, 3 passed, 4 total
+KILLED    claims: admin guard removed from the controller
+          Tests:       5 failed, 4 passed, 9 total
+KILLED    claims: Cache-Control no-store removed
+          Tests:       1 failed, 8 passed, 9 total
+KILLED    claims: redemption audit removed
+          Tests:       1 failed, 8 passed, 9 total
+KILLED    http: Host allow-list check removed
+          Tests:       7 failed, 40 passed, 47 total
+KILLED    http: Origin allow-list check removed
+          Tests:       3 failed, 44 passed, 47 total
+KILLED    http: duplicate Host header allowed
+          Tests:       1 failed, 46 passed, 47 total
+KILLED    http: lockout check before token removed
+          Tests:       4 failed, 43 passed, 47 total
+KILLED    http: failures never recorded
+          Tests:       5 failed, 42 passed, 47 total
+KILLED    http: duplicate Authorization header allowed
+          Tests:       1 failed, 46 passed, 47 total
+KILLED    http: trust proxy setting ignored (forged XFF counts)
+          Tests:       2 failed, 45 passed, 47 total
+KILLED    http: non-POST allowed on /mcp
+          Tests:       1 failed, 46 passed, 47 total
+KILLED    http: content type not checked
+          Tests:       1 failed, 46 passed, 47 total
+KILLED    http: body size limit raised
+          Tests:       1 failed, 46 passed, 47 total
+KILLED    http: batch cap removed
+          Tests:       1 failed, 46 passed, 47 total
+KILLED    http: no-store header removed
+          Tests:       2 failed, 45 passed, 47 total
+KILLED    http: nosniff header removed
+          Tests:       1 failed, 46 passed, 47 total
+KILLED    http: WWW-Authenticate removed from the 401
+          Tests:       1 failed, 46 passed, 47 total
+KILLED    http: stateful sessions (session id generator on)
+          Tests:       7 failed, 40 passed, 47 total
+KILLED    lockout: limit never reached
+          Tests:       8 failed, 39 passed, 47 total
+KILLED    lockout: map unbounded
+          Tests:       1 failed, 46 passed, 47 total
+KILLED    lockout: window never ends
+          Tests:       8 failed, 39 passed, 47 total
+KILLED    registry: unknown caller class fails open
+          Tests:       1 failed, 14 passed, 15 total
+KILLED    config: MCP trust proxy follows any value
+          Tests:       1 failed, 13 passed, 14 total
+KILLED    config: MCP trust proxy defaults on
+          Tests:       1 failed, 13 passed, 14 total
+
+total 87  killed 83  survived 4 (of which documented redundant singles: 4)  invalid 0
+UNEXPECTED SURVIVORS: 0
+INVALID MUTATIONS: 0

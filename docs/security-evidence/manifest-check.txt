@@ -1,0 +1,20 @@
+ok   automountServiceAccountToken: false
+ok   seccompProfile RuntimeDefault
+ok   allowPrivilegeEscalation: false
+ok   capabilities.drop: [ALL]
+ok   only CHOWN/DAC_OVERRIDE/FOWNER/SETGID/SETUID added back (root entrypoint exception)
+ok   runAsNonRoot not set (documented exception: root entrypoint chowns the volume)
+ok   memory limit set
+ok   cpu limit set
+ok   no hostPath volume
+ok   no host namespaces
+ok   not privileged
+ok   base deployment does not enable the MCP listener (opt-in overlay only)
+ok   ADMIN_BOOTSTRAP_PASSWORD comes from a Secret
+ok   JWT_ACCESS_SECRET comes from a Secret
+ok   MASTER_ENCRYPTION_KEY comes from a Secret
+ok   MCP Service is ClusterIP
+ok   MCP Service exposes only 9100
+ok   NetworkPolicy proposal restricts ingress to the MCP port
+ok   NetworkPolicy ingress rule covers only 9100 (S3/admin ports are not touched by it)
+ok   overlay includes the Service

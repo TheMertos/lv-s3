@@ -1,0 +1,6 @@
+https://github.com/ try1 OK 0.19s
+https://github.com/ try2 OK 0.13s
+https://github.com/ try3 OK 0.28s
+https://registry.npmjs.org/ try1 OK 0.15s
+https://registry.npmjs.org/ try2 OK 0.11s
+https://registry.npmjs.org/ try3 OK 0.15s

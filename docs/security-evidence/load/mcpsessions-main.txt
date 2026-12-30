@@ -1,0 +1,2 @@
+MCP 100 sessions x 60s: initFailures=0 calls=39036 (651/s) all n=39036 p50=136.0ms p95=276.0ms p99=416.0ms max=768ms; executed (not rate_limited) n=6065 p50=225.0ms p95=334.0ms p99=406.0ms max=600ms errorsByCode={"rate_limited":32971} rssMax=426MiB fds before=26 after=24
+DONE

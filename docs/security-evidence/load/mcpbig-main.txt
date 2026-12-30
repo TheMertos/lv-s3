@@ -1,0 +1,2 @@
+object_list(limit 500): 433 ms, keys=0; usage: 8149 ms {"buckets":2,"totalObjects":10000,"totalBytes":10000,"complete":false}; object_delete_prepare on 80000 objects: 1439 ms -> too_many_objects
+DONE

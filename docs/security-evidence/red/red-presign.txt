@@ -1,0 +1,4 @@
+      1     [96msrc/modules/mcp/presign.spec.ts[0m:[93m11[0m:[93m28[0m - [91merror[0m[90m TS2307: [0mCannot find module './presign' or its corresponding type declarations.
+      1 FAIL src/modules/mcp/presign.spec.ts
+      1 Test Suites: 1 failed, 1 total
+      1 Tests:       0 total

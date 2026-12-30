@@ -1,0 +1,7 @@
+      1     [96msrc/modules/mcp/mcp-config.spec.ts[0m:[93m1[0m:[93m48[0m - [91merror[0m[90m TS2307: [0mCannot find module './mcp-config' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/token-auth.spec.ts[0m:[93m1[0m:[93m36[0m - [91merror[0m[90m TS2307: [0mCannot find module './token-auth' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/token-auth.spec.ts[0m:[93m2[0m:[93m32[0m - [91merror[0m[90m TS2307: [0mCannot find module './mcp-config' or its corresponding type declarations.
+      1 FAIL src/modules/mcp/mcp-config.spec.ts
+      1 FAIL src/modules/mcp/token-auth.spec.ts
+      1 Test Suites: 2 failed, 2 total
+      1 Tests:       0 total

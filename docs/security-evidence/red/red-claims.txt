@@ -1,0 +1,12 @@
+FAIL test/claims.e2e-spec.ts
+    ✕ an admin login redeems a claim ONCE and receives the access key and secret (7 ms)
+    ✕ the second redemption fails and the row is gone (3 ms)
+    ✕ without a login the claim cannot be redeemed and is NOT consumed (3 ms)
+    ✕ an expired claim is refused and removed (4 ms)
+    ✕ unknown, malformed and oversized ids are 404, with one body for all of them (9 ms)
+    ✕ exactly one of 15 concurrent redemptions wins (9 ms)
+    ✕ the redemption is audited with the admin as actor and never with the secret (6 ms)
+    ✓ the claim table never holds the secret in the clear or the claim id (1 ms)
+    ✓ the S3 port does not serve the route (3 ms)
+Test Suites: 1 failed, 1 total
+Tests:       7 failed, 2 passed, 9 total

@@ -1,0 +1,6 @@
+PUT 96MiB status=200 620ms (155 MiB/s) etagMatchesMd5=true
+GET status=200 bytes=100663296 sha256Equal=true
+Range requests exact: 4/4
+process RSS peak=135MiB fdMax=28 (limit in spec: 700MiB)
+tmp files left: 0
+DONE

@@ -1,0 +1,9 @@
+      1     [96msrc/modules/mcp/auth-lockout.spec.ts[0m:[93m1[0m:[93m29[0m - [91merror[0m[90m TS2307: [0mCannot find module './auth-lockout' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/host-origin.spec.ts[0m:[93m1[0m:[93m33[0m - [91merror[0m[90m TS2307: [0mCannot find module './host-origin' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/http-listener.spec.ts[0m:[93m12[0m:[93m29[0m - [91merror[0m[90m TS2307: [0mCannot find module './auth-lockout' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/http-listener.spec.ts[0m:[93m13[0m:[93m52[0m - [91merror[0m[90m TS2307: [0mCannot find module './http-listener' or its corresponding type declarations.
+      1 FAIL src/modules/mcp/auth-lockout.spec.ts
+      1 FAIL src/modules/mcp/host-origin.spec.ts
+      1 FAIL src/modules/mcp/http-listener.spec.ts
+      1 Test Suites: 3 failed, 3 total
+      1 Tests:       0 total

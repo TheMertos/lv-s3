@@ -1,0 +1,4 @@
+pending_cap5: ok=5 refused=3
+rate_limit30/min: ok=30 limited=15
+oversize_put=invalid_input deep_nesting=invalid_input
+PASS

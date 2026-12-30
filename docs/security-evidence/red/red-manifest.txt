@@ -1,0 +1,1 @@
+FileNotFoundError: deploy/k8s/corenty-mcp/service.yaml (manifest check written before the manifests existed)

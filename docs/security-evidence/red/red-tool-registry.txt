@@ -1,0 +1,7 @@
+      1     [96msrc/modules/mcp/tool-registry.spec.ts[0m:[93m2[0m:[93m62[0m - [91merror[0m[90m TS2307: [0mCannot find module './tool-registry' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/tool-registry.spec.ts[0m:[93m206[0m:[93m40[0m - [91merror[0m[90m TS2307: [0mCannot find module './tool-registry' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/tool-registry.spec.ts[0m:[93m3[0m:[93m28[0m - [91merror[0m[90m TS2307: [0mCannot find module './mcp-metrics' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/tool-registry.spec.ts[0m:[93m4[0m:[93m29[0m - [91merror[0m[90m TS2307: [0mCannot find module './rate-limiter' or its corresponding type declarations.
+      1 FAIL src/modules/mcp/tool-registry.spec.ts
+      1 Test Suites: 1 failed, 1 total
+      1 Tests:       0 total

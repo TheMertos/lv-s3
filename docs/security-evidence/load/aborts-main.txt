@@ -1,0 +1,2 @@
+10000 aborted PUTs: tmp files on disk=0 visible partial objects=0 fds=25 (baseline 26) rss=405MiB
+DONE

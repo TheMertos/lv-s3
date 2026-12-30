@@ -1,0 +1,5 @@
+components=454
+licences: MIT=332, ISC=86, Apache-2.0=9, BSD-3-Clause=7, BSD-2-Clause=7, UNKNOWN=4, BlueOak-1.0.0=4, Python-2.0=1, (MIT OR WTFPL)=1, (BSD-2-Clause OR MIT OR Apache-2.0)=1, (MIT AND BSD-3-Clause)=1, 0BSD=1
+missing_licence_field=4 ['busboy@1.6.0', 'passport-strategy@1.0.0', 'pause@0.0.1', 'streamsearch@1.1.0']
+copyleft_strong=[]
+PASS

@@ -1,0 +1,6 @@
+GET conc=8 dur=20s rps=314 n=6286 p50=24.7ms p95=30.3ms p99=37.0ms max=57ms errRate=0.00% classes={"200":6286} rssMax=143MiB
+PUT conc=8 dur=20s rps=315 n=6295 p50=24.8ms p95=29.4ms p99=37.4ms max=57ms errRate=0.00% classes={"200":6295} rssMax=143MiB
+HEAD conc=8 dur=20s rps=358 n=7161 p50=21.7ms p95=25.5ms p99=33.8ms max=51ms errRate=0.00% classes={"200":7161} rssMax=148MiB
+LIST conc=8 dur=20s rps=86 n=1717 p50=94.3ms p95=105.3ms p99=114.4ms max=129ms errRate=0.00% classes={"200":1717} rssMax=148MiB
+integrity sample mismatches=0
+DONE

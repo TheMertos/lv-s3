@@ -1,0 +1,10 @@
+pre-test rss=130MiB fds=45
+conc=1 rps=203 n=12207 p50=4.4ms p95=7.5ms p99=9.4ms max=33ms errRate=0.00% resetsOrTimeouts=0 classes={"200":12207} rssMax=144MiB fdMax=45 healthLatency p99=9ms sqliteBusy=0
+conc=10 rps=307 n=18437 p50=30.8ms p95=41.4ms p99=51.0ms max=74ms errRate=0.00% resetsOrTimeouts=0 classes={"200":18437} rssMax=146MiB fdMax=36 healthLatency p99=15ms sqliteBusy=0
+conc=50 rps=307 n=18439 p50=161.4ms p95=180.2ms p99=189.2ms max=218ms errRate=0.00% resetsOrTimeouts=0 classes={"200":18439} rssMax=148MiB fdMax=77 healthLatency p99=14ms sqliteBusy=0
+conc=200 rps=309 n=18542 p50=648.8ms p95=685.0ms p99=699.6ms max=723ms errRate=0.00% resetsOrTimeouts=0 classes={"200":18542} rssMax=154MiB fdMax=227 healthLatency p99=18ms sqliteBusy=0
+conc=500 rps=312 n=18702 p50=1624.3ms p95=1697.4ms p99=1727.0ms max=1764ms errRate=0.00% resetsOrTimeouts=0 classes={"200":18702} rssMax=165MiB fdMax=527 healthLatency p99=18ms sqliteBusy=0
+knee (lowest concurrency with p99>2s or errors>1%): not reached up to 500
+restarts=0 oomKilled=false
+60 s after load: rss=119MiB (pre 130) fds=24 (pre 45)
+DONE

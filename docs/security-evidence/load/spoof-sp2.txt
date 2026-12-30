@@ -1,0 +1,3 @@
+1 trusted hop, forged prefixes + one appended address: {"200":100,"503":1900}; throttled=1900 (expected: counted against the appended address, so ~1900)
+200 distinct real addresses x 10 requests: {"200":2000}; throttled=0 (expected 0)
+DONE

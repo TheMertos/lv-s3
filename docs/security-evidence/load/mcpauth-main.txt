@@ -1,0 +1,3 @@
+20000 wrong-token requests in 3.7s from one address: {"401":10,"429":19990}; serverCPU=134% of one core
+valid token from the same (locked) address: 429 (expected 429: the lockout is per address; the docker port mapping makes every client look like one address, so the cross-address case is proven by backend/src/modules/mcp/http-listener.spec.ts and not here)
+DONE

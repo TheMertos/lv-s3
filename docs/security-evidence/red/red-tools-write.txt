@@ -1,0 +1,3 @@
+FAIL src/modules/mcp/tools-write.spec.ts
+Test Suites: 1 failed, 1 total
+Tests:       33 failed, 1 passed, 34 total

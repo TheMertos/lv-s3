@@ -1,0 +1,3 @@
+calls=5236 seed=1337 distinct_error_codes=approval_invalid,conflict,exists,invalid_input,not_found,not_supported,too_many_pending
+unhandled_or_leaks=0
+PASS

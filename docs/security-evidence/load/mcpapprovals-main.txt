@@ -1,0 +1,2 @@
+10000 bucket_delete_prepare in 19s: {"ok":20,"too_many_pending":5980,"rate_limited":4000}; mcp_approvals rows=20 (cap per token 20); rss 97 -> 136 MiB
+DONE

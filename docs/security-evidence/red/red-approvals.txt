@@ -1,0 +1,10 @@
+      1     [96msrc/migrations/mcp-approvals-migration.spec.ts[0m:[93m5[0m:[93m43[0m - [91merror[0m[90m TS2307: [0mCannot find module './1730900000000-McpApprovals' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/approval.service.spec.ts[0m:[93m11[0m:[93m48[0m - [91merror[0m[90m TS2307: [0mCannot find module './approval.service' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/approval.service.spec.ts[0m:[93m12[0m:[93m29[0m - [91merror[0m[90m TS2307: [0mCannot find module './payload-hash' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/approval.service.spec.ts[0m:[93m5[0m:[93m35[0m - [91merror[0m[90m TS2307: [0mCannot find module '../../entities/mcp-approval.entity' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/approval.service.spec.ts[0m:[93m6[0m:[93m38[0m - [91merror[0m[90m TS2307: [0mCannot find module '../../entities/mcp-secret-claim.entity' or its corresponding type declarations.
+      1     [96msrc/modules/mcp/approval.service.spec.ts[0m:[93m8[0m:[93m43[0m - [91merror[0m[90m TS2307: [0mCannot find module '../../migrations/1730900000000-McpApprovals' or its corresponding type declarations.
+      1 FAIL src/migrations/mcp-approvals-migration.spec.ts
+      1 FAIL src/modules/mcp/approval.service.spec.ts
+      1 Test Suites: 2 failed, 2 total
+      1 Tests:       0 total

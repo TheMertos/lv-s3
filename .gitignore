@@ -77,6 +77,8 @@ docker/out/
 docs/*
 !docs/object-serving.md
 !docs/ROADMAP.md
+!docs/mcp.md
+!docs/security-evidence/
 .yarn/install-state.gz
 **/.yarn/install-state.gz
 

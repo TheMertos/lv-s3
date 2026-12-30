@@ -1,0 +1,5 @@
+filled: 25 objects of 8 MiB stored; response codes={"0":3,"200":25,"503":1}; first failure: status=503 retryAfter=see body body=<?xml version="1.0" encoding="UTF-8"?><Error><Code>ServiceUnavailable</Code><Message>The storage backend cannot accept the data right now (out of space or read-
+existing objects verified (12): mismatches=0; /health/ready admin=200 s3=503
+tmp files after failures: 0
+after freeing 48 MiB: write status=200; /health/ready s3=200; restarts=0
+DONE
