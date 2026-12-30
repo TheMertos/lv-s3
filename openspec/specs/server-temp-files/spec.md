@@ -1,7 +1,7 @@
 # server-temp-files Specification
 
 ## Purpose
-TBD - created by archiving change api-compat. Update Purpose after archive.
+The server's own temporary upload files are internal: they are never listed, read, copied, accepted as keys or left behind after a failed upload.
 
 ## Requirements
 
