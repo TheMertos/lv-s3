@@ -133,7 +133,11 @@ elif mode == "read":
     # (stored under its real name) is not addressable by its percent-encoded URL under 0.2.0. The data is not lost: the
     # file is still on disk and reachable again after rolling forward. Production holds ASCII names only.
     st, h, b = s.req("GET", "/rb-priv/" + urllib.parse.quote("docs/ünï cödé.txt", safe="/~"))
-    check("0.2.0 and a unicode key written by 0.3.0: NOT addressable (known limitation, no crash)", st in (403, 404), st)
+    import os
+    if os.environ.get("PREV", "/tmp/v020").endswith("v020"):
+        check("0.2.0 and a unicode key written by 0.3.0: NOT addressable (known limitation, no crash)", st in (403, 404), st)
+    else:
+        check("previous build (>=0.3.0, decodes keys once) serves the unicode key", st == 200, st)
     st, h, b = s.req("HEAD", "/rb-priv/docs/plain.txt")
     check("0.2.0 HEAD plain: type and ETag", st == 200 and h.get("content-type", "").startswith("text/plain") and h.get("etag") == '"' + hashlib.md5(PLAIN).hexdigest() + '"', f"{h.get('content-type')} {h.get('etag')}")
     check("0.2.0 still serves the stored Content-Disposition and Cache-Control", "attachment" in h.get("content-disposition", "") and "max-age=60" in h.get("cache-control", ""), f"{h.get('content-disposition')} | {h.get('cache-control')}")

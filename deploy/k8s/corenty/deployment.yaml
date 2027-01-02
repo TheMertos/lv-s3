@@ -34,6 +34,8 @@ spec:
             - { name: ADMIN_PORT, value: "9001" }
             - { name: S3_PORT, value: "9000" }
             - { name: LIFECYCLE_RUNNER_ENABLED, value: "true" }
+            # S3 port rate limit. lv-s3 default is 300 requests/min per client: a multi-layer Docker registry push needs hundreds.
+            # Keep this explicit and high (60000/min); do not drop it when the manifest is regenerated.
             - { name: S3_THROTTLE_LIMIT, value: "60000" }
             - { name: S3_THROTTLE_TTL_MS, value: "60000" }
             - { name: TRUST_PROXY, value: "1" }

@@ -1,0 +1,36 @@
+### phase 1: write with 0.3.0 (current tree)
+PASS create bucket rb-priv :: 201
+PASS create bucket rb-pub :: 201
+PASS create bucket rb-sealed :: 201
+PASS rb-pub made public read :: 200
+PASS 0.3.0 PUT plain with metadata :: 200
+PASS 0.3.0 multipart complete :: 200
+PASS 0.3.0 PUT with crc32 + md5 :: 200
+PASS 0.3.0 CopyObject :: 200
+PASS 0.3.0 conditional create of a unicode key :: 200
+PASS 0.3.0 PUT into the sealed bucket (default format 1) :: 200
+PASS 0.3.0 PUT public pdf :: 200
+RESULT: ALL PASS
+0.3.0 stopped
+### phase 2: read the same data with 0.2.0 (rollback target)
+PASS 0.2.0 GET rb-priv/docs/plain.txt: bytes identical :: 200 1200/1200
+PASS 0.2.0 GET rb-priv/docs/multipart.bin: bytes identical :: 200 8398608/8398608
+PASS 0.2.0 GET rb-priv/docs/checksummed.txt: bytes identical :: 200 570/570
+PASS 0.2.0 GET rb-priv/docs/copied.txt: bytes identical :: 200 1200/1200
+PASS 0.2.0 GET rb-sealed/secret/sealed.txt: bytes identical :: 200 4100/4100
+PASS 0.2.0 GET rb-pub/pub/deck.pdf: bytes identical :: 200 1150/1150
+PASS previous build (>=0.3.0, decodes keys once) serves the unicode key :: 200
+PASS 0.2.0 HEAD plain: type and ETag :: text/plain; charset=utf-8 "7149252e884d52ea32750a17c8536d4b"
+PASS 0.2.0 still serves the stored Content-Disposition and Cache-Control :: attachment; filename="p.txt" | public, max-age=60
+PASS 0.2.0 HEAD multipart object: size right (ETag form may differ) :: "3c7a9a3b32de43a99f6ee9998c644aff-2"
+PASS 0.2.0 Range on a 0.3.0 object :: 206
+   0.2.0 listing keys: ['docs/checksummed.txt', 'docs/copied.txt', 'docs/multipart.bin', 'docs/plain.txt', 'docs/ünï cödé.txt']
+PASS 0.2.0 lists the objects 0.3.0 wrote (4 ASCII + 1 unicode = 5) :: 5 keys
+PASS 0.2.0 anonymous public pdf :: 200
+PASS 0.2.0 anonymous private object refused :: 403
+PASS 0.2.0 can write again on the migrated data :: 200
+PASS ... and read it back :: 200
+PASS temporary service account removed
+RESULT: ALL PASS
+0.2.0 stopped
+write rc=0 read rc=0

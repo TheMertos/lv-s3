@@ -3,10 +3,11 @@
 #  1. start the CURRENT tree (dist) on scratch ports 19100/19101 with a fresh data dir
 #  2. through the real S3 API write: plain object with metadata, multipart (md5-N etag), checksummed PUT, copy,
 #     conditional create, a sealed (format 1, default) bucket object, a public bucket object
-#  3. stop it (graceful), start the 0.2.0 build (/tmp/v020/dist) on the SAME data dir and the SAME keys
+#  3. stop it (graceful), start the 0.2.0 build (${PREV:-/tmp/v020}/dist) on the SAME data dir and the SAME keys
 #  4. read everything back with 0.2.0 and compare bytes; report what 0.2.0 cannot see (new metadata is ignored, not an error)
 # Own processes only: PIDs are recorded in the data dir and killed by PID. No credential is printed.
 set -uo pipefail
+PREV=${PREV:-/tmp/v020}
 D=/work/.rollback
 C=lvs3-dev-node20
 REP="${1:-/root/projects/lv-s3-reports/release/rollback-rehearsal.txt}"
@@ -32,8 +33,8 @@ W=${PIPESTATUS[0]}
 stop; log "0.3.0 stopped"
 log "### phase 2: read the same data with 0.2.0 (rollback target)"
 # NOTE: the secrets must be identical or sealed objects/JWT would differ: re-use the very same KEYS string
-start /tmp/v020/dist /tmp/v020 v020 || exit 1
-python3 /root/projects/lv-s3/scripts/interop/rollback_driver.py read 2>&1 | tee -a "$REP"
+start ${PREV:-/tmp/v020}/dist ${PREV:-/tmp/v020} v020 || exit 1
+PREV=$PREV python3 /root/projects/lv-s3/scripts/interop/rollback_driver.py read 2>&1 | tee -a "$REP"
 R=${PIPESTATUS[0]}
 stop; log "0.2.0 stopped"
 docker exec $C rm -rf $D; rm -f /root/.hermes/cache/scratch/rollback-admin.pw /root/.hermes/cache/scratch/rollback-state.json
