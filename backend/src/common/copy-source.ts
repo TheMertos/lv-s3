@@ -29,7 +29,11 @@ export function parseCopySource(raw: string): { bucket: string; key: string } {
     );
   }
   const q = raw.indexOf('?');
-  const pathPart = q === -1 ? raw : raw.slice(0, q);
+  let pathPart = q === -1 ? raw : raw.slice(0, q);
+  // S3 also accepts the whole value percent-encoded, bucket/key separator included (`bucket%2Fkey`).
+  if (!pathPart.replace(/^\/+/, '').includes('/')) {
+    pathPart = pathPart.replace(/%2f/i, '/');
+  }
   const query = q === -1 ? '' : raw.slice(q + 1);
   if (/(^|&)versionId=/.test(query)) {
     throw new CopySourceError(

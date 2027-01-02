@@ -632,6 +632,10 @@ export class S3Controller {
             '<?xml version="1.0" encoding="UTF-8"?>\n<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"/>',
           );
       }
+      if (has('uploads') && method === 'GET') {
+        if (!(await this.storage.bucketExistsOnDisk(bucket))) return noBucket();
+        return this.listMultipartUploads(res, bucket, str);
+      }
       if (hasSubResource(q)) {
         return res
           .status(501)
@@ -659,6 +663,53 @@ export class S3Controller {
         );
     }
     return undefined;
+  }
+
+  /** ListMultipartUploads: GET /bucket?uploads with prefix, delimiter, key-marker, upload-id-marker, max-uploads. */
+  private async listMultipartUploads(
+    res: Response,
+    bucket: string,
+    str: (name: string) => string | undefined,
+  ): Promise<Response> {
+    const maxRaw = str('max-uploads');
+    let maxUploads = MAX_LIST_KEYS;
+    if (maxRaw !== undefined) {
+      const n = /^-?\d+$/.test(maxRaw) ? Number(maxRaw) : NaN;
+      if (!Number.isSafeInteger(n) || n < 0) {
+        return res
+          .status(400)
+          .type('application/xml')
+          .send(
+            err(
+              'InvalidArgument',
+              'Argument max-uploads must be an integer between 0 and 2147483647',
+            ),
+          );
+      }
+      maxUploads = Math.min(n, MAX_LIST_KEYS);
+    }
+    const prefix = str('prefix') ?? '';
+    const delimiter = str('delimiter') ?? '';
+    const keyMarker = str('key-marker');
+    const uploadIdMarker = str('upload-id-marker');
+    const page = await this.multipart.listOpenUploads(bucket, {
+      prefix,
+      delimiter,
+      keyMarker,
+      uploadIdMarker,
+      maxUploads,
+    });
+    const e = escapeXml;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ListMultipartUploadsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>${e(bucket)}</Bucket><KeyMarker>${e(keyMarker ?? '')}</KeyMarker><UploadIdMarker>${e(uploadIdMarker ?? '')}</UploadIdMarker>${page.nextKeyMarker !== undefined ? `<NextKeyMarker>${e(page.nextKeyMarker)}</NextKeyMarker><NextUploadIdMarker>${e(page.nextUploadIdMarker ?? '')}</NextUploadIdMarker>` : ''}${delimiter ? `<Delimiter>${e(delimiter)}</Delimiter>` : ''}<Prefix>${e(prefix)}</Prefix><MaxUploads>${maxUploads}</MaxUploads><IsTruncated>${page.isTruncated}</IsTruncated>${page.uploads
+      .map(
+        (u) =>
+          `<Upload><Key>${e(u.key)}</Key><UploadId>${e(u.uploadId)}</UploadId><Initiator><ID>lv</ID><DisplayName>lv</DisplayName></Initiator><Owner><ID>lv</ID><DisplayName>lv</DisplayName></Owner><StorageClass>STANDARD</StorageClass><Initiated>${toAmzTime(u.initiated)}</Initiated></Upload>`,
+      )
+      .join(
+        '',
+      )}${page.commonPrefixes.map((c) => `<CommonPrefixes><Prefix>${e(c)}</Prefix></CommonPrefixes>`).join('')}</ListMultipartUploadsResult>`;
+    return res.type('application/xml').send(xml);
   }
 
   /** ListObjects v1 (marker) and v2 (continuation-token, start-after, fetch-owner) with S3 semantics. */

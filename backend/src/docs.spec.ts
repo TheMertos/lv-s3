@@ -55,4 +55,21 @@ describe('security documentation', () => {
     expect(read('SECURITY.md')).toMatch(/prompt injection/i);
     expect(read('SECURITY.md')).toMatch(/does \*\*not\*\* give you/);
   });
+
+  it('docs/s3-api-coverage.md lists the registry operations and the known gaps', () => {
+    const doc = read('docs/s3-api-coverage.md');
+    for (const op of [
+      'CopyObject',
+      'UploadPartCopy',
+      'DeleteObjects',
+      'ListMultipartUploads',
+      'ListObjectsV2',
+      'AbortMultipartUpload',
+    ]) {
+      expect(doc).toContain(op);
+    }
+    expect(doc).toMatch(/Not supported/);
+    expect(doc).toMatch(/versionId/);
+    expect(read('README.md')).toContain('docs/s3-api-coverage.md');
+  });
 });

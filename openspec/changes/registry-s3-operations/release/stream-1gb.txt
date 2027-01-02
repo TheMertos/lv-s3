@@ -1,0 +1,6 @@
+server RSS before: 143 MB (peak so far 221 MB)
+upload rc=0 in 27 s; peak RSS 221 MB
+download rc=0 in 9 s; peak RSS 221 MB
+sha256 of the 1 GiB download: equal
+Range read in the middle: 64 bytes, equal
+server peak RSS over the whole run: 221 MB (object: 1024 MB)

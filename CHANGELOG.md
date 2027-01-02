@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.0
+
+Why a minor version: one new S3 operation and a server-side fix, no breaking change. **No database migration, no change of the stored object, sidecar or sealed format**: a 0.4.0 (or 0.3.0) image still runs on data written by 0.5.0, rolling back is `kubectl set image` and needs no data step (no rollback rehearsal script run was needed because no format is touched).
+
+Re-checked against the operations the CNCF Distribution registry (`registry:3`, S3 driver) and SDK object stores need: CopyObject, UploadPartCopy, DeleteObjects, Range, ETag and the multipart calls were already complete since 0.2.0 / 0.3.0 (a spike that saw them failing had used the old 0.1.5 image). What was really missing in 0.4.0 is below.
+
+### Added
+- **ListMultipartUploads** (`GET /bucket?uploads`): `prefix`, `delimiter` (CommonPrefixes), `key-marker`, `upload-id-marker`, `max-uploads`, `IsTruncated`, `NextKeyMarker`, `NextUploadIdMarker`; ordered by key (UTF-8 bytes) then initiation time; needs list permission on the bucket (a service account scoped to other buckets gets 403). It was `501 NotImplemented`.
+- `x-amz-copy-source` with the separator percent-encoded (`bucket%2Fkey`), as AWS accepts; the scope check sees the decoded source.
+- `docs/s3-api-coverage.md`: every supported and every unsupported operation.
+- `scripts/interop/`: aws-sdk-go-v2 and minio-go tests, a CNCF Distribution `registry:3` push / pull / garbage-collect run on lv-s3, and a 1 GiB streaming check with server memory.
+
+### Fixed
+- **Parallel uploads crashed with HTTP 500** (`SQLITE_ERROR: cannot start a transaction within a transaction` and `Transaction is not started yet`). Root cause: `repository.save()` opens its own transaction on the connection's single SQLite query runner without going through the one-at-a-time queue that only `EntityManager.transaction` used, so two starters could both issue `BEGIN`, or one could commit the transaction the other had opened. `save()` / `remove()` now take the same turn. Sixteen parallel multipart uploads (48 parts) complete without a retry.
+
+### Notes
+- Keys with an empty path segment (`a//b`), `.` or `..` stay refused by design.
+- Tests: 28 e2e tests with the AWS SDK for JS v3 over real HTTP (`backend/test/registry-ops.e2e-spec.ts`), 13 guard mutants, all killed (`openspec/changes/registry-s3-operations/release/`).
+
 ## 0.4.0
 
 Why a minor version: additive. A new, optional MCP server (stdio and Tailscale-only Streamable HTTP) lets an AI agent operate lv-s3. Nothing changes for S3 clients or the admin console unless you enable it. **One additive database migration** (`mcp_approvals`, `mcp_secret_claims`: new tables only, nothing existing is altered), so a 0.3.0 or 0.2.0 image still runs on the migrated database. See `docs/mcp.md` and the threat model in `SECURITY.md`.

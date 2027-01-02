@@ -1,0 +1,33 @@
+      ✕ 16 parallel multipart uploads of 3 parts each all complete without a single 500 (3794 ms)
+      ✓ parallel CopyObject of one source to 32 destinations all succeed and read back equal (251 ms)
+      ✕ lists open uploads with prefix, markers, max-uploads and truncation; aborted and completed ones vanish (45 ms)
+      ✕ is bucket-scoped and a scoped account cannot list another bucket (19 ms)
+      ✕ removes the part files from disk and the upload from the listing (48 ms)
+      ✓ copies inside a bucket: ETag, LastModified, metadata COPY (19 ms)
+      ✕ accepts the whole copy source percent-encoded, with a leading slash, and virtual-style path forms (6 ms)
+      ✓ copies across buckets and with REPLACE metadata (22 ms)
+      ✓ source missing -> NoSuchKey; source bucket missing -> NoSuchBucket; conditional headers -> 412 (25 ms)
+      ✓ a scoped account can copy between its own buckets but cannot read another bucket through CopyObject (abuse) (44 ms)
+      ✓ builds an object from ranges of another one (registry blob Move/Commit), CopyPartResult has ETag and LastModified (276 ms)
+      ✓ whole-object copy without a range; bad ranges are refused; a scoped account cannot reach another bucket (abuse) (36 ms)
+      ✓ Quiet mode returns nothing for deleted keys; non-quiet lists them; absent keys count as deleted (49 ms)
+      ✓ takes 1000 keys, refuses 1001 (MalformedXML), and a scoped account cannot delete in another bucket (285 ms)
+      ✓ bytes=0-4 -> 206 with Content-Range, Accept-Ranges and the exact bytes (10 ms)
+      ✓ bytes=100- -> 206 with Content-Range, Accept-Ranges and the exact bytes (18 ms)
+      ✓ bytes=-5 -> 206 with Content-Range, Accept-Ranges and the exact bytes (31 ms)
+      ✓ bytes=1048573-1048579 -> 206 with Content-Range, Accept-Ranges and the exact bytes (47 ms)
+      ✓ bytes=0-3146745 -> 206 with Content-Range, Accept-Ranges and the exact bytes (93 ms)
+      ✓ an unsatisfiable range answers 416 with Content-Range bytes */size (15 ms)
+      ✓ bytes=0-4 -> 206 with Content-Range, Accept-Ranges and the exact bytes (23 ms)
+      ✓ bytes=100- -> 206 with Content-Range, Accept-Ranges and the exact bytes (36 ms)
+      ✓ bytes=-5 -> 206 with Content-Range, Accept-Ranges and the exact bytes (20 ms)
+      ✓ bytes=1048573-1048579 -> 206 with Content-Range, Accept-Ranges and the exact bytes (21 ms)
+      ✓ bytes=0-3146745 -> 206 with Content-Range, Accept-Ranges and the exact bytes (29 ms)
+      ✓ an unsatisfiable range answers 416 with Content-Range bytes */size (8 ms)
+      ✓ PutObject/HeadObject/GetObject share the MD5 ETag; If-None-Match -> 304, If-Match mismatch -> 412 (45 ms)
+      ✓ delimiter, prefix, continuation token, start-after and slashes in keys (77 ms)
+    - Expected  - 1
+    + Received  + 4
+    Expected: 200
+    Received: 501
+Tests:       5 failed, 23 passed, 28 total

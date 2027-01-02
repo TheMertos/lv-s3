@@ -1,0 +1,18 @@
+# Mutation checks (registry-s3-operations): 13 mutants, 13 killed, 0 survivors
+Each mutant is one guard neutralised in the source, the named tests run, the source restored. Final e2e results are from a clean-tree re-run (an earlier run had a leftover mutant in the tree and was repeated).
+
+M2c range parser unit: KILLED | Tests:       1 failed, 18 passed, 19 total | first: ['✕ is unsatisfiable only when NO part is satisfiable (6 ms)']
+M4 list pagination: marker resumes AT the upload, not after: KILLED | Tests:       2 failed, 4 passed, 6 total | first: ['✕ pages with key and upload-id markers and never repeats or skips an upload (6 ms)', '✕ rolls keys up into common prefixes that count as one entry and resume past the whole prefix (11 ms)']
+M4b list pagination: never truncated: KILLED | Tests:       2 failed, 4 passed, 6 total | first: ['✕ pages with key and upload-id markers and never repeats or skips an upload (5 ms)', '✕ rolls keys up into common prefixes that count as one entry and resume past the whole prefix (2 ms)']
+M4c list: prefix filter dropped: KILLED | Tests:       1 failed, 5 passed, 6 total | first: ['✕ filters by prefix (5 ms)']
+M4d list: max-uploads ignored: KILLED | Tests:       2 failed, 4 passed, 6 total | first: ['✕ pages with key and upload-id markers and never repeats or skips an upload (12 ms)', '✕ rolls keys up into common prefixes that count as one entry and resume past the whole prefix (3 ms)']
+M5 save() not serialised: KILLED | Tests:       1 failed, 3 passed, 4 total | first: ['✕ a save() that is starting its transaction and a transaction() that starts right then do not nest their BEGINs (469 ms)']
+M6 ListMultipartUploads: IAM maps to PutObject again: SURVIVED | Tests:       1 failed, 52 passed, 53 total | first: []
+M7 encoded separator not decoded: KILLED | Tests:       3 failed, 32 passed, 35 total | first: ['✕ bkt%2Fdir%2Ffile.txt', '✕ /bkt%2fdir%2Ffile.txt']
+(M6 in that run: 1 failed of 53 = the iam-s3-action spec, killed; the classifier only looked for the mark)
+--- clean-tree re-run of the e2e mutants:
+M1 copy-source read scope (middleware) skipped: KILLED, 2 failed (abuse tests CopyObject and UploadPartCopy)
+M2 range unsatisfiable start not skipped: KILLED, 2 failed (416 test plain + sealed)
+M2b range end not clamped to size-1: KILLED, 4 failed
+M3 DeleteObjects Quiet ignored: KILLED, 1 failed
+M8 ListMultipartUploads missing bucket not 404: KILLED, 1 failed

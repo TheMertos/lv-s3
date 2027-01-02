@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { EntityManager } from 'typeorm';
+import { EntityPersistExecutor } from 'typeorm/persistence/EntityPersistExecutor';
 import { SqliteQueryRunner } from 'typeorm/driver/sqlite/SqliteQueryRunner';
 
 export type LvDatabaseOptions =
@@ -75,16 +76,18 @@ export function makeSqliteTransactionsSafe(): void {
     );
   } as typeof query;
 
-  const { transaction } = EntityManager.prototype;
-  EntityManager.prototype.transaction = async function (
-    this: EntityManager,
-    ...args: unknown[]
-  ) {
-    const run = () =>
-      (transaction as (...a: unknown[]) => Promise<unknown>).apply(this, args);
+  /**
+   * Runs `run` as the only transaction of this process; later callers wait for it. Called from inside a running
+   * transaction (or with a query runner of its own) it runs at once, so nesting keeps working.
+   */
+  const exclusive = async <T>(
+    connection: { options: { type: string } },
+    ownRunner: unknown,
+    run: () => Promise<T>,
+  ): Promise<T> => {
     if (
-      this.connection.options.type !== 'sqlite' ||
-      this.queryRunner ||
+      connection.options.type !== 'sqlite' ||
+      ownRunner ||
       insideSqliteTransaction.getStore()
     ) {
       return run();
@@ -98,5 +101,32 @@ export function makeSqliteTransactionsSafe(): void {
     } finally {
       done();
     }
+  };
+
+  const { transaction } = EntityManager.prototype;
+  EntityManager.prototype.transaction = function (
+    this: EntityManager,
+    ...args: unknown[]
+  ) {
+    return exclusive(this.connection, this.queryRunner, () =>
+      (transaction as (...a: unknown[]) => Promise<unknown>).apply(this, args),
+    );
   } as typeof transaction;
+
+  // repository.save()/remove() open their own transaction on the connection's single query runner without going
+  // through EntityManager.transaction. Two of them (or one next to a transaction()) started BEGIN inside each other
+  // ("cannot start a transaction within a transaction") or committed a transaction another caller had already
+  // closed ("Transaction is not started yet"): the crash under parallel multipart uploads.
+  const { execute } = EntityPersistExecutor.prototype;
+  EntityPersistExecutor.prototype.execute = function (
+    this: EntityPersistExecutor,
+  ) {
+    const self = this as unknown as {
+      connection: { options: { type: string } };
+      queryRunner: unknown;
+    };
+    return exclusive(self.connection, self.queryRunner, () =>
+      execute.call(this),
+    );
+  };
 }

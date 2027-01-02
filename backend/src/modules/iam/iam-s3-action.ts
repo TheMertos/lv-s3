@@ -38,6 +38,16 @@ export function mapS3RequestToIam(input: {
   const hasUploads = Object.prototype.hasOwnProperty.call(query, 'uploads');
   const hasUploadId = Object.prototype.hasOwnProperty.call(query, 'uploadId');
 
+  if (
+    hasUploads &&
+    !hasUploadId &&
+    !key &&
+    (method === 'GET' || method === 'HEAD')
+  ) {
+    // ListMultipartUploads reads bucket information: s3:ListBucketMultipartUploads, folded into s3:ListBucket here.
+    return { action: 's3:ListBucket', bucket };
+  }
+
   if (hasUploads || hasUploadId) {
     if (method === 'DELETE' && hasUploadId) {
       return { action: 's3:DeleteObject', bucket, key };

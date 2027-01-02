@@ -1,0 +1,17 @@
+build multi-layer image                                        PASS
+docker push small image                                        PASS
+docker push multi-layer image (3 x 9 MB layers)                PASS
+docker pull small image                                        PASS
+docker pull multi-layer image                                  PASS
+run pulled multi-layer image (layers intact)                   PASS
+   blob data objects on lv-s3 before delete: 12
+manifest digest read back (sha256:ffb50be4a89f362a504306c0bf3bb66ea4d5d51544a4975657cb1e9019c30dd5) PASS
+DELETE manifest (202)                                          PASS
+registry garbage-collect --delete-untagged                     PASS
+   blob data objects on lv-s3 after GC: 3 (small image kept)
+GC removed blobs from lv-s3 (DeleteObjects)                    PASS
+   gc lines about blobs: 26
+pull of the deleted image is refused                           PASS
+small image still pulls after GC                               PASS
+garbage-collect --dry-run                                      PASS
+failures: 0

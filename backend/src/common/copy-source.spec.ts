@@ -53,6 +53,23 @@ describe('parseCopySource', () => {
   });
 });
 
+describe('parseCopySource with the separator percent-encoded', () => {
+  it.each([
+    ['bkt%2Fdir%2Ffile.txt', 'bkt', 'dir/file.txt'],
+    ['/bkt%2fdir%2Ffile.txt', 'bkt', 'dir/file.txt'],
+    ['bkt%2Fa%20b', 'bkt', 'a b'],
+    ['bkt/dir%2Ffile', 'bkt', 'dir/file'],
+  ])('%s', (raw, bucket, key) => {
+    expect(parseCopySource(raw)).toEqual({ bucket, key });
+  });
+
+  it('an encoded dot-dot still cannot escape', () => {
+    expect(() => parseCopySource('bkt%2F..%2F..%2Fother%2Fkey')).toThrow(
+      CopySourceError,
+    );
+  });
+});
+
 describe('parseCopySourceRange', () => {
   it('parses bytes=a-b inside the object', () => {
     expect(parseCopySourceRange('bytes=0-9', 100)).toEqual({

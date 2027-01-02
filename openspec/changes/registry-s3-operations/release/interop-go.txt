@@ -1,0 +1,6 @@
+=== RUN   TestAwsSdkGoV2
+--- PASS: TestAwsSdkGoV2 (0.74s)
+=== RUN   TestMinioGo
+--- PASS: TestMinioGo (3.15s)
+PASS
+ok  	lvs3interop	3.902s

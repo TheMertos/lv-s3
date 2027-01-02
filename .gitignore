@@ -79,6 +79,7 @@ docs/*
 !docs/ROADMAP.md
 !docs/mcp.md
 !docs/security-evidence/
+!docs/s3-api-coverage.md
 .yarn/install-state.gz
 **/.yarn/install-state.gz
 

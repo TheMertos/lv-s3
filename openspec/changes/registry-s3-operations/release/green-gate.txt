@@ -1,0 +1,10 @@
+### tsc
+tsc rc=0
+### eslint
+eslint rc=0
+### unit
+Test Suites: 87 passed, 87 total
+Tests:       1065 passed, 1065 total
+### e2e
+Test Suites: 28 passed, 28 total
+Tests:       459 passed, 459 total

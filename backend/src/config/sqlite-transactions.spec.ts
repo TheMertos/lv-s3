@@ -1,8 +1,10 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { DataSource } from 'typeorm';
+import { DataSource, EntitySchema } from 'typeorm';
 import { makeSqliteTransactionsSafe } from './database-config';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('makeSqliteTransactionsSafe', () => {
   let dir: string;
@@ -73,5 +75,96 @@ describe('makeSqliteTransactionsSafe', () => {
       { key: 'a' },
       { key: 'b' },
     ]);
+  });
+
+  it('serialises repository save() calls too: parallel saves and transactions on one connection must not crash', async () => {
+    makeSqliteTransactionsSafe();
+    const Row = new EntitySchema<{ id: string; n: number }>({
+      name: 'rows',
+      columns: {
+        id: { type: String, primary: true },
+        n: { type: Number },
+      },
+    });
+    const ds = await new DataSource({
+      type: 'sqlite',
+      database: path.join(dir, 'rows.db'),
+      entities: [Row],
+      synchronize: true,
+    }).initialize();
+    try {
+      const repo = ds.getRepository(Row);
+      const jobs: Promise<unknown>[] = [];
+      for (let i = 0; i < 64; i++) {
+        jobs.push(
+          sleep(i % 7)
+            .then(() => repo.save({ id: `s${i}`, n: i }))
+            .then(() => repo.save({ id: `t${i}`, n: i })),
+        );
+        if (i % 4 === 0) {
+          jobs.push(
+            ds.transaction(async (em) => {
+              await em.save(Row, { id: `x${i}`, n: i });
+              await new Promise((r) => setTimeout(r, 2));
+            }),
+          );
+        }
+        // the S3 throttle counter: a read-then-write transaction on every request
+        jobs.push(
+          ds.transaction(async (em) => {
+            await em.query('SELECT count(*) FROM rows');
+            await sleep(i % 3);
+            await em.query('UPDATE rows SET n = n WHERE id = ?', ['s0']);
+          }),
+        );
+      }
+      const results = await Promise.allSettled(jobs);
+      expect(
+        results
+          .filter((r) => r.status === 'rejected')
+          .map((r) => String((r as PromiseRejectedResult).reason)),
+      ).toEqual([]);
+      expect(await repo.count()).toBe(128 + 16);
+    } finally {
+      await ds.destroy();
+    }
+  });
+
+  it('a save() that is starting its transaction and a transaction() that starts right then do not nest their BEGINs', async () => {
+    makeSqliteTransactionsSafe();
+    const Row = new EntitySchema<{ id: string; n: number }>({
+      name: 'rows2',
+      columns: { id: { type: String, primary: true }, n: { type: Number } },
+    });
+    const ds = await new DataSource({
+      type: 'sqlite',
+      database: path.join(dir, 'rows2.db'),
+      entities: [Row],
+      synchronize: true,
+    }).initialize();
+    try {
+      const runner = ds.createQueryRunner();
+      const failures: string[] = [];
+      for (let round = 0; round < 40; round++) {
+        const saving = ds
+          .getRepository(Row)
+          .save({ id: `r${round}`, n: round })
+          .catch((e: Error) => failures.push(e.message));
+        // step into the window between "transaction active" and the BEGIN having run
+        for (let spin = 0; spin < 200 && !runner.isTransactionActive; spin++) {
+          await new Promise((r) => setImmediate(r));
+        }
+        const other = ds
+          .transaction(async (em) => {
+            await em.save(Row, { id: `t${round}`, n: round });
+          })
+          .catch((e: Error) => failures.push(e.message));
+        await Promise.all([saving, other]);
+      }
+      expect(failures).toEqual([]);
+      expect(await ds.getRepository(Row).count()).toBe(80);
+    } finally {
+      await ds.destroy();
+    }
   });
 });

@@ -1,0 +1,17 @@
+PutObject                          PASS  {    "ETag": "\"ec1404d7018ae5c9cd45182d16953e23\""}
+GetObject                          PASS  {    "AcceptRanges": "bytes",    "LastModified": "2027-01-02T00:34:45+00:00",    "ContentLength": 26,    "ETag
+GetObject Range 0-4                PASS  {    "AcceptRanges": "bytes",    "LastModified": "2027-01-02T00:34:45+00:00",    "ContentLength": 5,    "ETag"
+  range body bytes: 5 (a range-honouring store returns 5)
+HeadObject has ETag           PASS
+ListObjectsV2                      PASS  {    "Contents": [        {            "Key": "p/a.txt",            "LastModified": "2027-01-02T00:34:45+00:00
+CreateMultipartUpload         PASS
+UploadPart (6 MB)                  PASS  {    "ETag": "\"67bf37297713b1873600cadfaf625c8c\""}
+ListParts                          PASS  {    "Parts": [        {            "PartNumber": 1,            "LastModified": "2027-01-02T00:34:52+00:00",  
+CompleteMultipartUpload            FAIL   (InvalidPart) when calling the CompleteMultipartUpload operation: One or more of the specified parts could no
+CopyObject  (blob commit = Move)   PASS  {    "CopyObjectResult": {        "ETag": "\"ec1404d7018ae5c9cd45182d16953e23\"",        "LastModified": "2027
+UploadPartCopy                     FAIL   (NoSuchKey) when calling the UploadPartCopy operation: The specified key does not exist.
+DeleteObjects (GC, delete)         PASS  {    "Deleted": [        {            "Key": "p/a.txt"        }    ]}
+DeleteObject                       PASS  
+ListMultipartUploads (purge)       FAIL   (NotImplemented) when calling the ListMultipartUploads operation: This bucket sub-resource is not supported b
+AbortMultipartUpload               PASS  
+Note: CompleteMultipartUpload FAIL (fake ETag "x" in the spike script: InvalidPart is the correct S3 answer) and UploadPartCopy FAIL (source mp.bin never completed: NoSuchKey is correct) are artefacts of the spike script, not server defects; the SDK e2e tests cover both properly.

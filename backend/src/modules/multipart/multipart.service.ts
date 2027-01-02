@@ -15,6 +15,10 @@ import {
 import type { UploadPipeline } from '../../common/upload-pipeline';
 import type { ChecksumAlgorithm } from '../../common/checksums';
 import { uniqueSiblingTempPath } from '../../common/atomic-file';
+import {
+  pageOpenUploads,
+  type UploadsPage,
+} from '../../common/multipart-listing';
 import { md5HexOfFile } from '../../common/file-md5';
 import { STREAM_UPLOAD_VALIDATION } from '../../common/upload-validation';
 import { streamToFile } from '../../common/stream-to-file';
@@ -344,6 +348,41 @@ export class MultipartService {
   async knownUploadIds(): Promise<Set<string>> {
     const rows = await this.uploads.find({ select: { uploadId: true } });
     return new Set(rows.map((r) => r.uploadId));
+  }
+
+  /**
+   * ListMultipartUploads: the open (in progress) uploads of a bucket, one page.
+   * @param bucket - Bucket name; the caller has checked that it exists and may be listed.
+   * @param opts - S3 prefix, delimiter, key-marker, upload-id-marker and max-uploads.
+   */
+  async listOpenUploads(
+    bucket: string,
+    opts: {
+      prefix?: string;
+      delimiter?: string;
+      keyMarker?: string;
+      uploadIdMarker?: string;
+      maxUploads: number;
+    },
+  ): Promise<UploadsPage> {
+    const qb = this.uploads
+      .createQueryBuilder('u')
+      .where('u.bucket = :bucket', { bucket })
+      .andWhere('u.status = :status', { status: 'in_progress' });
+    if (opts.prefix) {
+      const like = opts.prefix.replace(/[\\%_]/g, (c) => `\\${c}`) + '%';
+      qb.andWhere("u.object_key LIKE :like ESCAPE '\\'", { like });
+    }
+    const rows = await qb.getMany();
+    return pageOpenUploads(
+      rows.map((r) => ({
+        key: r.objectKey,
+        uploadId: r.uploadId,
+        initiated: r.createdAt,
+        seq: r.id,
+      })),
+      opts,
+    );
   }
 
   /**

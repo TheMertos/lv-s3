@@ -87,6 +87,24 @@ describe('mapS3RequestToIam', () => {
     ).toEqual({ action: 's3:ListBucket', bucket: 'photos' });
   });
 
+  it('maps ListMultipartUploads (GET /bucket?uploads) to ListBucket, keeping POST ?uploads on PutObject', () => {
+    expect(
+      mapS3RequestToIam({
+        method: 'GET',
+        bucket: 'photos',
+        query: { uploads: '', prefix: 'a/' },
+      }),
+    ).toEqual({ action: 's3:ListBucket', bucket: 'photos' });
+    expect(
+      mapS3RequestToIam({
+        method: 'POST',
+        bucket: 'photos',
+        key: 'big.bin',
+        query: { uploads: '' },
+      }),
+    ).toEqual({ action: 's3:PutObject', bucket: 'photos', key: 'big.bin' });
+  });
+
   it('maps multipart initiate / part / complete to PutObject', () => {
     expect(
       mapS3RequestToIam({
